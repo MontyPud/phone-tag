@@ -415,7 +415,7 @@ var BandCode = (function () {
             out.push({ id: d.id, kind: flip ? 'h' : 'v', margin: d.margin, conf: d.conf,
               unit: d.unit * scale / ca, // px per unit along the line
               x0: P0[0], y0: P0[1], x1: P1[0], y1: P1[1],
-              lineKey: deg + ':' + Math.round(y0 * scale) });
+              ang: deg, lineKey: deg + ':' + Math.round(y0 * scale) });
           });
         }
       }
@@ -464,12 +464,16 @@ var BandCode = (function () {
   // Group raw line hits into targets
   function group(raw, W, H) {
     var groups = [];
+    // stripe bands can lie at any angle: measure along the band (u) and across it (v),
+    // using the angle of the scan lines that read it
+    function axis(G, x, y) { var c = Math.cos(G.th), s = Math.sin(G.th); return [x * c - y * s, x * s + y * c]; }
     function near(G, d, cx, cy, len) {
       if (G.id !== d.id || G.kind !== d.kind) return false;
       var Lm = Math.max(G.len, len);
       if (d.kind === 'h') { // stripes: hits must join up side by side along the band
-        var tol = Math.max(16, 0.3 * Lm);
-        return cx > G.xa - tol && cx < G.xb + tol && Math.abs(G.cy - cy) < Lm * 0.4;
+        if (Math.abs((d.ang || 0) - G.ang) > 15) return false;
+        var tol = Math.max(16, 0.3 * Lm), p = axis(G, cx, cy);
+        return p[0] > G.ua - tol && p[0] < G.ub + tol && Math.abs(G.v - p[1]) < Lm * 0.4;
       }
       return Math.abs(G.cx - cx) < Lm * 0.9 && Math.abs(G.cy - cy) < Lm * 0.6;
     }
@@ -477,22 +481,27 @@ var BandCode = (function () {
       var cx = (d.x0 + d.x1) / 2, cy = (d.y0 + d.y1) / 2, len = Math.hypot(d.x1 - d.x0, d.y1 - d.y0);
       var gp = null;
       for (var i = 0; i < groups.length; i++) if (near(groups[i], d, cx, cy, len)) { gp = groups[i]; break; }
-      if (!gp) { gp = { id: d.id, kind: d.kind, cx: cx, cy: cy, len: len, xa: cx, xb: cx, hits: [], lines: {}, conf: {} }; groups.push(gp); }
+      if (!gp) {
+        gp = { id: d.id, kind: d.kind, ang: d.ang || 0, th: (d.ang || 0) * Math.PI / 180, cx: cx, cy: cy, len: len, hits: [], lines: {}, conf: {} };
+        var p0 = axis(gp, cx, cy); gp.ua = gp.ub = p0[0]; gp.v = p0[1]; groups.push(gp);
+      }
       gp.hits.push(d); gp.lines[d.lineKey] = 1; if (d.conf) gp.conf[d.lineKey] = 1;
       var k = gp.hits.length; gp.cx += (cx - gp.cx) / k; gp.cy += (cy - gp.cy) / k; gp.len += (len - gp.len) / k;
-      gp.xa = Math.min(gp.xa, cx); gp.xb = Math.max(gp.xb, cx);
+      var p = axis(gp, cx, cy); gp.ua = Math.min(gp.ua, p[0]); gp.ub = Math.max(gp.ub, p[0]); gp.v += (p[1] - gp.v) / k;
     });
     // join stripe groups that ended up touching
     for (var again = true; again;) {
       again = false;
       for (var i = 0; i < groups.length && !again; i++) for (var j = i + 1; j < groups.length && !again; j++) {
         var A = groups[i], Bg = groups[j];
-        if (A.kind !== 'h' || Bg.kind !== 'h' || A.id !== Bg.id) continue;
-        var Lm = Math.max(A.len, Bg.len), tol = Math.max(16, 0.3 * Lm);
-        if (A.xa < Bg.xb + tol && Bg.xa < A.xb + tol && Math.abs(A.cy - Bg.cy) < Lm * 0.4) {
+        if (A.kind !== 'h' || Bg.kind !== 'h' || A.id !== Bg.id || Math.abs(A.ang - Bg.ang) > 15) continue;
+        var Lm = Math.max(A.len, Bg.len), tol = Math.max(16, 0.3 * Lm), bu0 = Infinity, bu1 = -Infinity, bv = 0;
+        Bg.hits.forEach(function (h) { var q = axis(A, (h.x0 + h.x1) / 2, (h.y0 + h.y1) / 2); bu0 = Math.min(bu0, q[0]); bu1 = Math.max(bu1, q[0]); bv += q[1]; });
+        bv /= Bg.hits.length;
+        if (A.ua < bu1 + tol && bu0 < A.ub + tol && Math.abs(A.v - bv) < Lm * 0.4) {
           var na = A.hits.length, nb = Bg.hits.length;
           A.cx = (A.cx * na + Bg.cx * nb) / (na + nb); A.cy = (A.cy * na + Bg.cy * nb) / (na + nb); A.len = (A.len * na + Bg.len * nb) / (na + nb);
-          A.xa = Math.min(A.xa, Bg.xa); A.xb = Math.max(A.xb, Bg.xb);
+          A.v = (A.v * na + bv * nb) / (na + nb); A.ua = Math.min(A.ua, bu0); A.ub = Math.max(A.ub, bu1);
           A.hits = A.hits.concat(Bg.hits); for (var key in Bg.lines) A.lines[key] = 1; for (key in Bg.conf) A.conf[key] = 1;
           groups.splice(j, 1); again = true;
         }
@@ -504,7 +513,7 @@ var BandCode = (function () {
       var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       G.hits.forEach(function (h) { x0 = Math.min(x0, h.x0, h.x1); x1 = Math.max(x1, h.x0, h.x1); y0 = Math.min(y0, h.y0, h.y1); y1 = Math.max(y1, h.y0, h.y1); });
       return { id: G.id, kind: G.kind, lines: Object.keys(G.lines).length, confirmed: Object.keys(G.conf).length, unitPx: u[u.length >> 1], margin: mg[mg.length >> 1],
-        box: [x0, y0, x1, y1], span: G.xb - G.xa, len: G.len, cx: G.cx, cy: G.cy, distToCentre: Math.hypot(G.cx - W / 2, G.cy - H / 2) / Math.hypot(W / 2, H / 2) };
+        box: [x0, y0, x1, y1], span: G.ub - G.ua, len: G.len, ang: G.ang, cx: G.cx, cy: G.cy, distToCentre: Math.hypot(G.cx - W / 2, G.cy - H / 2) / Math.hypot(W / 2, H / 2) };
     });
     // where different IDs are read at the same spot, the one most lines agree on wins;
     // it counts as a firm read only with 3+ lines and at least twice any rival
@@ -516,7 +525,9 @@ var BandCode = (function () {
       // firm read: 3+ agreeing lines, twice any rival, close enough to trust,
       // and the neighbouring copy seen to repeat it (or very many lines agree)
       // a real band's stripes run a good way sideways, at least about the band's own height
-      if (r.kind === 'h') r.strong = r.lines >= TH.hLines && r.lines >= TH.hRival * rival && r.unitPx >= TH.hPx && r.span >= TH.hSpan * r.len;
+      // (a band seen close up or zoomed in can be cut off by the edge of the picture: then many agreeing lines will do)
+      if (r.kind === 'h') r.strong = r.lines >= TH.hLines && r.lines >= TH.hRival * rival && r.unitPx >= TH.hPx &&
+        (r.span >= TH.hSpan * r.len || (r.span >= 0.6 * r.len && r.lines >= 30));
       else r.strong = r.lines >= 3 && r.lines >= 2 * rival && r.unitPx >= 2.1 && (r.confirmed >= 1 || r.lines >= 15);
       r.beaten = rival > r.lines;
     });
@@ -534,7 +545,7 @@ if (typeof module !== 'undefined') module.exports = BandCode;
 const $ = id => document.getElementById(id);
 const BC = window.BandCode;
 const N = BC.CODES_H.length;            // players (18)
-const ZONE = 0.12;                      // a hit needs the band within 12% of the frame from the crosshair
+const ZONE = 0.15;                      // a hit needs the band within 15% of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
 
 // ---------- saved on this phone ----------
@@ -762,15 +773,17 @@ new ResizeObserver(drawSight).observe($('view'));
 // ---------- reading bands ----------
 let worker = null;
 try {
-  const url = URL.createObjectURL(new Blob([$('dec').textContent + '\nonmessage=function(e){var d=e.data;postMessage(BandCode.scan({data:new Uint8ClampedArray(d.buf),width:d.w,height:d.h},{kinds:["h"],rotated:true}))};'], { type: 'text/javascript' }));
+  const url = URL.createObjectURL(new Blob([$('dec').textContent + '\nvar O={kinds:["h"],rotated:true,angles:[0,-12,12,-24,24,-36,36]};onmessage=function(e){var d=e.data;postMessage(d.map(function(i){return BandCode.scan({data:new Uint8ClampedArray(i.buf),width:i.w,height:i.h},O)}))};'], { type: 'text/javascript' }));
   worker = new Worker(url);
 } catch (e) { worker = null; }
-function scan(img) {
+const SCAN = { kinds: ['h'], rotated: true, angles: [0, -12, 12, -24, 24, -36, 36] };
+// reads several images at once: returns one result list per image
+function scan(imgs) {
   return new Promise((res, rej) => {
-    if (!worker) { setTimeout(() => { try { res(BC.scan(img, { kinds: ['h'], rotated: true })); } catch (e) { rej(e); } }, 0); return; }
+    if (!worker) { setTimeout(() => { try { res(imgs.map(i => BC.scan(i, SCAN))); } catch (e) { rej(e); } }, 0); return; }
     worker.onmessage = e => res(e.data);
     worker.onerror = e => { e.preventDefault(); worker = null; rej(new Error('Reader stopped')); };
-    worker.postMessage({ buf: img.data.buffer, w: img.width, h: img.height }, [img.data.buffer]);
+    worker.postMessage(imgs.map(i => ({ buf: i.data.buffer, w: i.width, h: i.height })), imgs.map(i => i.data.buffer));
   });
 }
 function verdict(cls, t, d) { $('verdict').className = 'verdict ' + cls; $('verdict').textContent = t; $('detail').textContent = d; $('ack').textContent = ''; $('ack').className = 'ack'; $('hud').className = 'hud ' + cls; $('hud').textContent = t === 'Ready' ? '' : t; }
@@ -783,14 +796,24 @@ async function fire() {
   $('shotfx').classList.remove('go'); void $('shotfx').offsetWidth; $('shotfx').classList.add('go');
   beep([1400, 700], 0.05, 'sawtooth');
   try {
-    // grab the middle of the current frame at full camera resolution
+    // two looks at the same moment: the middle of the frame at full resolution (for distant, small bands)
+    // and the whole frame shrunk (for close or zoomed-in bands that fill the screen)
     const W = v.videoWidth, H = v.videoHeight, cw = Math.round(W * CROP * 2), ch = Math.round(H * CROP * 2);
     const sx = Math.round((W - cw) / 2), sy = Math.round((H - ch) / 2);
     const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
     const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(v, sx, sy, cw, ch, 0, 0, cw, ch);
+    const f = Math.min(1, 900 / Math.max(W, H)), ww = Math.round(W * f), wh = Math.round(H * f);
+    const cv2 = document.createElement('canvas'); cv2.width = ww; cv2.height = wh;
+    const g2 = cv2.getContext('2d', { willReadFrequently: true }); g2.drawImage(v, 0, 0, ww, wh);
     const t0 = performance.now();
-    const res = await scan(g.getImageData(0, 0, cw, ch));
+    const [resA, resB] = await scan([g.getImageData(0, 0, cw, ch), g2.getImageData(0, 0, ww, wh)]);
     const ms = Math.round(performance.now() - t0);
+    // put both into the coordinates of the middle crop
+    const res = resA.concat(resB.map(r => Object.assign({}, r, {
+      box: [r.box[0] / f - sx, r.box[1] / f - sy, r.box[2] / f - sx, r.box[3] / f - sy],
+      cx: r.cx / f - sx, cy: r.cy / f - sy, unitPx: r.unitPx / f, whole: true
+    })));
+    res.forEach(r => { r.distToCentre = Math.hypot(r.cx - cw / 2, r.cy - ch / 2) / Math.hypot(W / 2, H / 2); });
     const zx = ZONE * W, zy = ZONE * H, cx = cw / 2, cy = ch / 2;
     const onCross = r => r.box[2] > cx - zx && r.box[0] < cx + zx && r.box[3] > cy - zy && r.box[1] < cy + zy;
     // practising: any band counts. In a game: your own band number doesn't
