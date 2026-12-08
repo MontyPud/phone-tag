@@ -39,13 +39,16 @@ select,input{border:2px solid var(--line);background:#000;color:var(--ink);paddi
 .bar .wrap{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
 .bar b{font:700 24px "Barlow Condensed",sans-serif}
 .bar span{font-weight:600}
-.view{position:relative;background:#000;width:100%;aspect-ratio:4/3;max-height:58vh;overflow:hidden}
-.view video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.view{position:relative;background:#000;width:100%;height:calc(100svh - 230px);min-height:260px;overflow:hidden}
+.view video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .view svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.hud{position:absolute;left:0;right:0;bottom:0;padding:10px 14px;background:linear-gradient(transparent,rgb(0 0 0/.75));font:700 26px/1.1 "Barlow Condensed",sans-serif;color:#fff;pointer-events:none}
+.hud.hit{color:#5ee08f}.hud:empty{display:none}
 .camerr{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--mute)}
 .ctl{display:flex;gap:12px;align-items:center;margin:10px 0}
 .ctl input[type=range]{flex:1;min-height:40px;accent-color:var(--hv);background:transparent;border:0;padding:0}
 .ctl small{color:var(--mute);white-space:nowrap}
+.firebar{position:sticky;bottom:0;z-index:5;background:var(--bg);padding:8px 0 calc(8px + env(safe-area-inset-bottom))}
 .fire{width:100%;min-height:86px;border:0;border-radius:16px;background:var(--red);color:#fff;font:700 44px "Barlow Condensed",sans-serif;letter-spacing:2px;box-shadow:0 6px 0 #8d0a1b;transition:transform .06s}
 .fire:active{transform:translateY(4px);box-shadow:0 2px 0 #8d0a1b}
 .fire.busy{background:#555;box-shadow:0 6px 0 #333}
@@ -106,11 +109,12 @@ select,input{border:2px solid var(--line);background:#000;color:var(--ink);paddi
     <svg id="sight" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
     <div class="camerr" id="camerr" hidden></div>
     <div class="shotfx" id="shotfx"></div>
+    <div class="hud" id="hud" aria-hidden="true"></div>
   </div>
   <div class="wrap">
     <div class="ctl" id="zoomRow" hidden><small>Zoom</small><input id="zoom" type="range" min="1" max="1" step="0.1" value="1" aria-label="Zoom"><small id="zoomVal">1×</small></div>
     <div class="ctl"><small id="res">Starting camera…</small></div>
-    <button class="fire" id="fire" type="button">FIRE</button>
+    <div class="firebar"><button class="fire" id="fire" type="button">FIRE</button></div>
     <div class="res">
       <div><div class="verdict" id="verdict">Ready</div><div class="detail" id="detail">Put the crosshair on a band and fire.</div><div class="ack" id="ack"></div></div>
       <canvas id="thumb" width="110" height="82"></canvas>
@@ -437,7 +441,21 @@ var BandCode = (function () {
       scanLevel(transpose(g, W, H), H, W, 1, [5, 12], angles, 4, raw, decodeRunsH, 2, true);
       scanLevel(transpose(h.g, h.W, h.H), h.H, h.W, 2, [12, 32], angles, 3, raw, decodeRunsH, 1, true);
     }
-    return group(raw, W, H);
+    var res = group(raw, W, H);
+    if (opts.rotated && kinds.indexOf('h') >= 0) {
+      // stripes running up and down (band or phone turned sideways): read the picture turned a quarter,
+      // group there with the same rules, then turn the results back
+      var rawR = [];
+      scanLevel(g, W, H, 1, [5, 12], angles, 4, rawR, decodeRunsH, 2, true);
+      scanLevel(h.g, h.W, h.H, 2, [12, 32], angles, 3, rawR, decodeRunsH, 1, true);
+      group(rawR, H, W).forEach(function (r) {
+        var b = r.box; r.box = [b[1], b[0], b[3], b[2]];
+        var t = r.cx; r.cx = r.cy; r.cy = t; r.rot = true;
+        res.push(r);
+      });
+      res.sort(function (a, b) { return (b.strong - a.strong) || (b.lines - a.lines); });
+    }
+    return res;
   }
 
   // Group raw line hits into targets
@@ -514,7 +532,7 @@ const $ = id => document.getElementById(id);
 const BC = window.BandCode;
 const N = BC.CODES_H.length;            // players (18)
 const ZONE = 0.12;                      // a hit needs the band within 12% of the frame from the crosshair
-const CROP = 0.35;                      // only the middle of the frame is read (35% each side of centre)
+const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
 
 // ---------- saved on this phone ----------
 const store = {
@@ -729,7 +747,7 @@ function stopCam() { try { stream && stream.getTracks().forEach(t => t.stop()); 
 function drawSight() {
   const v = $('video'), box = $('view').getBoundingClientRect();
   if (!v.videoWidth || !box.width) return;
-  const s = Math.min(box.width / v.videoWidth, box.height / v.videoHeight);
+  const s = Math.max(box.width / v.videoWidth, box.height / v.videoHeight); // the view fills its box (cover)
   const pw = v.videoWidth * s / box.width * 100, ph = v.videoHeight * s / box.height * 100;
   const zx = ZONE * pw, zy = ZONE * ph * (v.videoWidth / v.videoHeight) * (box.height / box.width) * (box.width / box.height);
   $('sight').innerHTML = `<rect x="${50 - zx}" y="${50 - ZONE * ph}" width="${2 * zx}" height="${2 * ZONE * ph}" fill="none" stroke="#e3122d" stroke-width="2" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>
@@ -740,18 +758,18 @@ new ResizeObserver(drawSight).observe($('view'));
 // ---------- reading bands ----------
 let worker = null;
 try {
-  const url = URL.createObjectURL(new Blob([$('dec').textContent + '\nonmessage=function(e){var d=e.data;postMessage(BandCode.scan({data:new Uint8ClampedArray(d.buf),width:d.w,height:d.h},{kinds:["h"]}))};'], { type: 'text/javascript' }));
+  const url = URL.createObjectURL(new Blob([$('dec').textContent + '\nonmessage=function(e){var d=e.data;postMessage(BandCode.scan({data:new Uint8ClampedArray(d.buf),width:d.w,height:d.h},{kinds:["h"],rotated:true}))};'], { type: 'text/javascript' }));
   worker = new Worker(url);
 } catch (e) { worker = null; }
 function scan(img) {
   return new Promise((res, rej) => {
-    if (!worker) { setTimeout(() => { try { res(BC.scan(img, { kinds: ['h'] })); } catch (e) { rej(e); } }, 0); return; }
+    if (!worker) { setTimeout(() => { try { res(BC.scan(img, { kinds: ['h'], rotated: true })); } catch (e) { rej(e); } }, 0); return; }
     worker.onmessage = e => res(e.data);
     worker.onerror = e => { e.preventDefault(); worker = null; rej(new Error('Reader stopped')); };
     worker.postMessage({ buf: img.data.buffer, w: img.width, h: img.height }, [img.data.buffer]);
   });
 }
-function verdict(cls, t, d) { $('verdict').className = 'verdict ' + cls; $('verdict').textContent = t; $('detail').textContent = d; $('ack').textContent = ''; $('ack').className = 'ack'; }
+function verdict(cls, t, d) { $('verdict').className = 'verdict ' + cls; $('verdict').textContent = t; $('detail').textContent = d; $('ack').textContent = ''; $('ack').className = 'ack'; $('hud').className = 'hud ' + cls; $('hud').textContent = t === 'Ready' ? '' : t; }
 let busy = false;
 async function fire() {
   if (busy || $('game').hidden) return;
@@ -771,12 +789,13 @@ async function fire() {
     const ms = Math.round(performance.now() - t0);
     const zx = ZONE * W, zy = ZONE * H, cx = cw / 2, cy = ch / 2;
     const onCross = r => r.box[2] > cx - zx && r.box[0] < cx + zx && r.box[3] > cy - zy && r.box[1] < cy + zy;
-    const firm = res.filter(r => r.kind === 'h' && r.strong && r.id !== me.player);
+    // practising: any band counts. In a game: your own band number doesn't
+    const firm = res.filter(r => r.kind === 'h' && r.strong && (role === 'solo' || r.id !== me.player));
     const target = firm.filter(onCross).sort((a, b) => a.distToCentre - b.distToCentre)[0];
     thumb(cv, res, target, cw, ch, zx, zy);
     if (target) {
       me.given++; shareMe();
-      verdict('hit', `Hit ${cap(label(target.id))}!`, `Stripes ${target.unitPx.toFixed(1)} px · read in ${ms} ms`);
+      verdict('hit', role === 'solo' ? `Read band ${target.id}` : `Hit ${cap(label(target.id))}!`, `Stripes ${target.unitPx.toFixed(1)} px · read in ${ms} ms`);
       buzz(60); beep([880, 1320], 0.07);
       if (role === 'online') {
         const shot = Math.random().toString(36).slice(2, 10), a = $('ack');
@@ -785,8 +804,11 @@ async function fire() {
         send({ t: 'hit', shot, shooter: me.player, target: target.id });
       } else addFeed(`Practice: read band ${target.id}`);
     } else {
-      const off = firm[0], faint = res.find(r => r.kind === 'h' && !r.strong && r.lines >= 3), mine = res.find(r => r.strong && r.id === me.player);
-      verdict('miss', 'Miss', off ? `Band ${off.id} was near but not on the crosshair.` : faint ? 'A band was seen but not clearly. Get closer or hold steadier.' : mine ? 'That was your own band number.' : `No band under the crosshair. (${ms} ms)`);
+      const off = firm[0], faint = res.find(r => r.kind === 'h' && !r.strong && r.lines >= 3), mine = res.find(r => r.strong && r.id === me.player && onCross(r));
+      verdict('miss', 'Miss', mine ? `That's band ${me.player}, which is your own number. To test with it, use Practise, or pick a different number in the lobby.`
+        : off ? `Band ${off.id} was near but not on the crosshair.`
+        : faint ? 'A band was seen but not clearly. Get closer or hold steadier.'
+        : `No band under the crosshair. (${ms} ms)`);
     }
   } catch (e) {
     verdict('miss', 'Could not read', String(e && e.message || e));
@@ -813,7 +835,7 @@ document.addEventListener('keydown', e => {
 // ---------- screens ----------
 function enterGame() {
   me.given = 0; me.taken = 0; shareMe();
-  $('lobby').hidden = true; $('game').hidden = false;
+  $('lobby').hidden = true; $('game').hidden = false; window.scrollTo(0, 0);
   $('gcode').textContent = role === 'solo' ? 'Practice' : 'Game ' + code;
   if (role === 'online') roster = new Map(roster);
   feed.length = 0; $('feed').replaceChildren();
