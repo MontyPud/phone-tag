@@ -8,3 +8,9 @@ Play at https://montypud.github.io/phone-tag/ once GitHub Pages is switched on f
 - Phones pass hits to each other through a free public MQTT server: EMQX by default, with HiveMQ as a backup.
 - Messages travel on topics named after the game code. Anyone who knows the code can see them, so use first names only.
 - No pictures leave the phone.
+
+## Game rules so far
+- Everyone starts with 3 lives. A hit costs a life, and the player who was hit is safe for 3 seconds. While safe they can't be hit, and they can't shoot either.
+- With no lives left you're out: your Fire button only scans QR codes.
+- QR pick-ups: the codes the game reacts to are listed in the "QR code register" in the design doc. So far there is one, `PT:REFILL-LIVES`, which gives the scanner all 3 lives back. A printable copy is in `print/`.
+- Practice mode has an eye-test chart setting that turns one photo of the chart into a reading range for 50 mm and 80 mm bands.
