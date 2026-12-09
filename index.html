@@ -21,6 +21,8 @@ select,input{border:2px solid var(--line);background:#000;color:var(--ink);paddi
 :focus-visible{outline:3px solid var(--hv);outline-offset:2px}
 [hidden]{display:none!important}
 .err{color:#ff8a8a;font-weight:600;margin-top:10px}
+.update{position:sticky;top:0;z-index:20;width:100%;border:0;border-radius:0;background:#1f9d55;color:#fff;min-height:56px;font-size:17px}
+.oldv{color:var(--warn);font-weight:600}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* lobby */
@@ -90,6 +92,7 @@ select,input{border:2px solid var(--line);background:#000;color:var(--ink);paddi
 </head>
 <body>
 
+<button class="update" id="update" type="button" hidden>A new version of the game is ready. Tap here to update.</button>
 <section id="lobby">
   <div class="lob"><div class="wrap">
     <h1>Phone Tag</h1>
@@ -108,6 +111,7 @@ select,input{border:2px solid var(--line);background:#000;color:var(--ink);paddi
       <p>The game passes hits between phones through a free public message server. If one isn't working, try the other. Every phone in the game must use the same one.</p>
       <label>Server<select id="server"><option value="emqx">EMQX (default)</option><option value="hivemq">HiveMQ</option></select></label>
     </details>
+    <p class="note" id="ver"></p>
     <p class="note">Works on Wi-Fi or mobile data. The camera is only used on this phone to read bands; no pictures are sent anywhere. Player names and hits pass through the public server, so use first names only.</p>
   </div>
 </section>
@@ -567,6 +571,7 @@ const BC = window.BandCode;
 const N = BC.CODES_H.length;            // players (18)
 const ZONE = 0.15;                      // a hit needs the band within 15% of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
+const VERSION = '20261209-2153';          // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -631,6 +636,7 @@ function renderRoster() {
     const num = document.createElement('div'); num.className = 'num'; num.textContent = r.player;
     const who = document.createElement('div'); who.textContent = r.name || 'Player ' + r.player;
     if (k === myKey) { const s = document.createElement('small'); s.textContent = '  (you)'; who.append(s); }
+    if (role === 'online' && r.v !== VERSION) { const s = document.createElement('small'); s.className = 'oldv'; s.textContent = r.v > VERSION ? ' newer version: update this phone' : ' old version: reload the game'; who.append(document.createElement('br'), s); }
     const sc = document.createElement('div'); sc.className = 'sc';
     sc.innerHTML = (role === 'online' ? (r.lives > 0 ? `<span class="hearts">${'♥'.repeat(r.lives)}</span>` : '<span class="outtag">OUT</span>') + '<br>' : '')
       + `hits <b>${r.given | 0}</b> · hit <b>${r.taken | 0}</b>`;
@@ -648,8 +654,8 @@ function renderRoster() {
 const BROKERS = { emqx: 'wss://broker.emqx.io:8084/mqtt', hivemq: 'wss://broker.hivemq.com:8884/mqtt' };
 let role = null, client = null, base = '', myKey = 'self', code = '', entered = false, beat = null, prune = null;
 const seenAt = new Map(); // key -> when we last heard from that phone
-function cleanRecord(d) { const l = int(d.lives, 0, 9); return { name: txt(d.name, 20), player: int(d.player, 1, N) || 1, given: int(d.given, 0, 1e6) || 0, taken: int(d.taken, 0, 1e6) || 0, lives: l === null ? LIVES : l }; }
-function myRecord() { return { name: me.name, player: me.player, given: me.given, taken: me.taken, lives: me.lives }; }
+function cleanRecord(d) { const l = int(d.lives, 0, 9); return { name: txt(d.name, 20), player: int(d.player, 1, N) || 1, given: int(d.given, 0, 1e6) || 0, taken: int(d.taken, 0, 1e6) || 0, lives: l === null ? LIVES : l, v: txt(d.v, 20) }; }
+function myRecord() { return { name: me.name, player: me.player, given: me.given, taken: me.taken, lives: me.lives, v: VERSION }; }
 function setNet(on, s) { $('gstat').textContent = s; $('gstat').style.opacity = on ? 1 : 0.7; }
 function netStatus() {
   if (role === 'solo') return setNet(true, 'Just you');
@@ -670,7 +676,7 @@ function handleMsg(topic, buf) {
     if (!d || !['hit', 'ack', 'qr'].includes(d.t)) return;
     if (d.t === 'qr') { const p = int(d.player, 1, N); if (p && QR_CODES[d.code]) onPickup(p, d.code); return; }
     const m = { t: d.t, shot: txt(d.shot, 16), shooter: int(d.shooter, 1, N), target: int(d.target, 1, N),
-      status: ['hit', 'safe', 'out'].includes(d.status) ? d.status : 'hit', lives: int(d.lives, 0, 9) || 0 };
+      status: ['hit', 'safe', 'out'].includes(d.status) ? d.status : 'old', lives: int(d.lives, 0, 9) || 0 };
     if (m.shooter && m.target && m.shot) onEvent(m);
   }
 }
@@ -759,14 +765,18 @@ function onEvent(m) {
     send({ t: 'ack', shot: m.shot, shooter: m.shooter, target: m.target, status, lives: me.lives });
   } else if (m.t === 'ack') {
     // everyone's feed
-    addFeed(m.status === 'hit' ? `${cap(label(m.shooter))} hit ${label(m.target)}` + (m.lives > 0 ? ` (${m.lives} left)` : '. OUT!')
+    addFeed(m.status === 'old' ? `${cap(label(m.shooter))} hit ${label(m.target)} (their phone needs updating)`
+      : m.status === 'hit' ? `${cap(label(m.shooter))} hit ${label(m.target)}` + (m.lives > 0 ? ` (${m.lives} left)` : '. OUT!')
       : m.status === 'safe' ? `${cap(label(m.shooter))} hit ${label(m.target)}, who was still safe`
       : `${cap(label(m.shooter))} hit ${label(m.target)}, who is already out`);
     const p = pending[m.shot];
     if (!p || m.shooter !== me.player || m.target !== p.target) return;
     clearTimeout(p.timer); delete pending[m.shot];
     const a = $('ack');
-    if (m.status === 'hit') {
+    if (m.status === 'old') {
+      verdict('miss', `Hit ${cap(label(m.target))}`, $('detail').textContent);
+      a.className = 'ack wait'; a.textContent = 'Their phone is running an old version of the game, so lives don\'t work for them. Reload the game on that phone.';
+    } else if (m.status === 'hit') {
       me.given++; shareMe();
       verdict('hit', m.lives > 0 ? `Hit ${cap(label(m.target))}!` : `${cap(label(m.target))} is OUT!`, $('detail').textContent);
       a.className = 'ack ok'; a.textContent = m.lives > 0 ? `✓ ${m.lives} ${m.lives === 1 ? 'life' : 'lives'} left` : '✓ That was their last life';
@@ -929,13 +939,20 @@ async function fire() {
 
 // ---------- QR codes ----------
 let qrDetector = null;
-try { if ('BarcodeDetector' in window) qrDetector = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) { qrDetector = null; }
+try {
+  if ('BarcodeDetector' in window) {
+    qrDetector = new BarcodeDetector({ formats: ['qr_code'] });
+    BarcodeDetector.getSupportedFormats().then(f => { if (!f.includes('qr_code')) qrDetector = null; }).catch(() => { });
+  }
+} catch (e) { qrDetector = null; }
 // returns the QR text, or null. Uses the phone's own QR reader where there is one, otherwise jsQR.
 async function findQR(...canvases) {
+  // the phone's own reader first (fast), on every picture
+  if (qrDetector) for (const c of canvases) {
+    try { const r = await qrDetector.detect(c); if (r && r.length) return String(r[0].rawValue || ''); } catch (e) { qrDetector = null; break; }
+  }
+  // then jsQR, which works on any phone, on the pictures small enough to be quick
   for (const c of canvases) {
-    try {
-      if (qrDetector) { const r = await qrDetector.detect(c); if (r && r.length) return String(r[0].rawValue || ''); continue; }
-    } catch (e) { qrDetector = null; }
     if (window.jsQR && c.width * c.height <= 1.5e6) {
       const d = c.getContext('2d').getImageData(0, 0, c.width, c.height);
       const q = jsQR(d.data, d.width, d.height, { inversionAttempts: 'dontInvert' });
@@ -1007,6 +1024,22 @@ $('chartMode').addEventListener('change', () => { $('chartSet').hidden = !$('cha
   const v = store.get(id, null); if (v) $(id).value = v;
   $(id).addEventListener('input', () => store.set(id, $(id).value));
 });
+
+// ---------- updates ----------
+// Phones can keep an old copy of the page for a while. Ask the site which version is newest,
+// and offer a reload that skips the old copy.
+function checkVersion() {
+  fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => {
+    const v = j && txt(j.v, 20);
+    if (!v || v === VERSION) return;
+    const b = $('update'); b.hidden = false;
+    b.onclick = () => { location.replace(location.pathname + '?v=' + encodeURIComponent(v)); };
+  }).catch(() => { });
+}
+checkVersion();
+setInterval(checkVersion, 120000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
+$('ver').textContent = 'Version ' + VERSION;
 
 // ---------- screens ----------
 function enterGame() {
