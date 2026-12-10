@@ -65,7 +65,11 @@ select,input{border:2px solid var(--line);background:#000;color:var(--ink);paddi
 .fire.reload{background:#4a4a4a;color:#ffd60a;box-shadow:0 5px 0 #2a2a2a;font-size:24px}
 .fire.reloading{background:linear-gradient(to right,var(--red) var(--p),#4a4a4a var(--p));color:#fff;font-size:22px}
 .fire:active{transform:translateY(3px)}
-.fire.busy{background:#555;box-shadow:0 6px 0 #333}
+.fire.busy{filter:brightness(.6)}
+.floorfx{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgb(0 0 0/.72);border:3px solid #ffd60a;border-radius:16px;padding:14px 22px;text-align:center;color:#ffd60a;font:700 30px/1.1 "Barlow Condensed",sans-serif;white-space:nowrap;pointer-events:none;animation:floorpulse .9s ease-in-out infinite alternate}
+.floorfx span{display:block;font-size:18px;color:#fff;margin-top:4px;white-space:normal}
+.floorfx[hidden]{display:none}
+@keyframes floorpulse{from{transform:translate(-50%,-50%) scale(1)}to{transform:translate(-50%,-50%) scale(1.06)}}
 .fire.off,.fire:disabled{background:#4a4a4a;color:#bbb;box-shadow:0 5px 0 #2a2a2a;font-size:20px}
 .lives{font:700 22px "Barlow Condensed",sans-serif;color:var(--red);letter-spacing:2px}
 .hearts{color:var(--red);font-size:16px;letter-spacing:1px}.outtag{color:var(--warn);font-weight:700}
@@ -136,6 +140,7 @@ select,input{border:2px solid var(--line);background:#000;color:var(--ink);paddi
     <div class="shotfx" id="shotfx"></div>
     <div class="hud" id="hud" aria-hidden="true"></div>
     <div class="locktag" id="lockTag" aria-live="polite"></div>
+    <div class="floorfx" id="floorfx" hidden role="alert">⬇ POINT AT THE FLOOR ⬇<span>Keep holding the button to reload</span></div>
   </div>
   <aside class="side">
     <div class="ctrl">
@@ -592,14 +597,14 @@ if (typeof module !== 'undefined') module.exports = BandCode;
 const $ = id => document.getElementById(id);
 const BC = window.BandCode;
 const N = BC.CODES_H.length;            // players (18)
-// Guns. Each gun has its own ammo, reload time, hit-zone size and sound; more can be added here later.
+// Guns. Each gun has its own ammo, reload time, time between shots, hit-zone size and sound; more can be added here later.
 const GUNS = {
-  blaster: { name: 'Blaster', ammo: 6, reloadMs: 5000, zone: 0.15, sound: { freqs: [1400, 700], dur: 0.05, type: 'sawtooth' } },
+  blaster: { name: 'Blaster', ammo: 6, reloadMs: 5000, fireGap: 300, zone: 0.15, sound: { freqs: [1400, 700], dur: 0.05, type: 'sawtooth' } },
 };
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261210-2129';          // build stamp; version.json on the site holds the newest one
+const VERSION = '20261210-2141';          // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -867,19 +872,29 @@ function atFloor() {
 function askTilt() { // iPhones only give tilt readings after asking, from a tap
   try { if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') DeviceOrientationEvent.requestPermission().catch(() => { }); } catch (e) { }
 }
+// reloading = { start } while the button is held to reload; start is null while waiting for the camera to point at the floor
 let reloading = null;
 function reloadMsg(t) { $('reloadMsg').textContent = t || ''; }
+function floorWarn(on) {
+  const w = $('floorfx'); if (w.hidden === !on) return;
+  w.hidden = !on; if (on) { buzz([60]); beep([300, 200], 0.08, 'triangle'); }
+}
 function startReload() {
   const b = $('fire');
-  reloading = { start: performance.now() };
-  b.classList.remove('reload', 'off'); b.classList.add('reloading'); b.disabled = false;
-  reloadMsg(''); beep([220], 0.06, 'triangle');
+  reloading = { start: null };
+  b.classList.remove('reload', 'off', 'busy'); b.classList.add('reloading'); b.disabled = false;
+  reloadMsg('');
   const step = () => {
     if (!reloading) return;
+    if (atFloor() === false) {                // held, but not pointing at the floor: warn, and start again from nothing
+      reloading.start = null; floorWarn(true);
+      b.style.setProperty('--p', '0%'); $('fireText').textContent = 'POINT DOWN';
+      return requestAnimationFrame(step);
+    }
+    if (reloading.start === null) { reloading.start = performance.now(); floorWarn(false); beep([220], 0.06, 'triangle'); }
     const p = Math.min(1, (performance.now() - reloading.start) / gun.reloadMs);
     b.style.setProperty('--p', (p * 100).toFixed(1) + '%');
     $('fireText').textContent = p < 1 ? `RELOADING ${Math.ceil(gun.reloadMs * (1 - p) / 1000)}` : 'FIRE';
-    if (atFloor() === false) return cancelReload('Keep the camera pointing at the floor until the reload finishes.');
     if (p >= 1) {
       reloading = null; me.ammo = gun.ammo;
       b.classList.remove('reloading'); b.style.removeProperty('--p');
@@ -888,15 +903,19 @@ function startReload() {
     }
     requestAnimationFrame(step);
   };
-  requestAnimationFrame(step);
+  step();
 }
 function cancelReload(why) {
+  floorWarn(false);
   if (!reloading) return;
+  const started = reloading.start !== null;
   reloading = null;
   const b = $('fire'); b.classList.remove('reloading'); b.style.removeProperty('--p');
-  reloadMsg(why); beep([150], 0.1); updateFire();
+  reloadMsg(why === undefined ? (started ? `Hold the button for the full ${gun.reloadMs / 1000} seconds to reload.` : 'Point the camera at the floor and hold the button to reload.') : why);
+  if (started) beep([150], 0.1);
+  updateFire();
 }
-// pressing the button (or a trigger key): reload if pointing at the floor, otherwise fire
+// pressing the button (or a trigger key): reload if out of ammo or pointing at the floor, otherwise fire
 function press() {
   if ($('game').hidden || reloading) return;
   unlockAudio();
@@ -904,10 +923,14 @@ function press() {
   const st = fireState();
   if (st === 'safe') return;
   const floor = atFloor();
-  if (st === 'ok' && me.ammo < gun.ammo && (floor === true || (floor === null && me.ammo <= 0))) return startReload();
+  if (st === 'ok' && me.ammo <= 0) {         // empty: a dry click (a QR code still works), then holding reloads
+    if (floor === false) fire();
+    return startReload();
+  }
+  if (st === 'ok' && me.ammo < gun.ammo && floor === true) return startReload();   // topping up
   fire();
 }
-function release() { if (reloading) cancelReload(`Hold the button for the full ${gun.reloadMs / 1000} seconds to reload.`); }
+function release() { if (reloading) cancelReload(); }
 setInterval(() => { if (!$('game').hidden) updateFire(); }, 250);
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 $('hitfx').addEventListener('click', () => { $('hitfx').hidden = true; });
@@ -992,12 +1015,15 @@ const SCAN = { kinds: ['h'], rotated: true, angles: [0, -12, 12, -24, 24, -36, 3
 // reads several images at once: returns one result list per image
 function scan(imgs, opts, wk) {
   opts = opts || SCAN; wk = wk || shotWorker;
-  return new Promise((res, rej) => {
+  const run = () => new Promise((res, rej) => {
     if (!wk.w) { setTimeout(() => { try { res(imgs.map(i => BC.scan(i, opts))); } catch (e) { rej(e); } }, 0); return; }
     wk.w.onmessage = e => res(e.data);
     wk.w.onerror = e => { e.preventDefault(); wk.w = null; rej(new Error('Reader stopped')); };
     wk.w.postMessage({ opts, imgs: imgs.map(i => ({ buf: i.data.buffer, w: i.width, h: i.height })) }, imgs.map(i => i.data.buffer));
   });
+  const p = (wk.q || Promise.resolve()).then(run, run);   // one read at a time per worker; quick repeat shots wait their turn
+  wk.q = p.catch(() => { });
+  return p;
 }
 
 // ---------- aiming: keep reading around the crosshair, so Fire can answer straight away ----------
@@ -1033,23 +1059,30 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   }
 })();
 function verdict(cls, t, d) { $('verdict').className = 'verdict ' + cls; $('verdict').textContent = t; $('detail').textContent = d; $('ack').textContent = ''; $('ack').className = 'ack'; $('hud').className = 'hud ' + cls; $('hud').textContent = t === 'Ready' ? '' : t; }
-let busy = false;
+let busy = false;            // only the test chart uses this now
+let lastShot = -1e9, shotSeq = 0;
+function gapWait() {         // the button dims until the gun can fire again
+  const b = $('fire'); b.classList.add('busy');
+  clearTimeout(gapWait.t); gapWait.t = setTimeout(() => b.classList.remove('busy'), gun.fireGap);
+}
 async function fire() {
-  if (busy || $('game').hidden || fireState() === 'safe') return;
-  if (chartOn()) return chartShot();
+  if ($('game').hidden || fireState() === 'safe') return;
+  if (chartOn()) { if (!busy) chartShot(); return; }
+  const now = performance.now();
+  if (now - lastShot < gun.fireGap) return;           // too soon after the last press
   const v = $('video');
   if (fireState() === 'ok' && me.ammo > 0 && lock && performance.now() - lock.t < LOCK_MS) {   // already on target: shoot now
-    busy = true; $('fire').classList.add('busy'); unlockAudio();
+    lastShot = now; ++shotSeq; gapWait(); unlockAudio();
     me.ammo--; reloadMsg(''); updateFire();
     $('shotfx').classList.remove('go'); void $('shotfx').offsetWidth; $('shotfx').classList.add('go');
     beep(gun.sound.freqs, gun.sound.dur, gun.sound.type);
     thumb(aimCv, [], null, aimCv.width, aimCv.height, ZONE * v.videoWidth, ZONE * v.videoHeight);
     shootAt(lock.id, lock.unitPx, 0);
-    setTimeout(() => { busy = false; $('fire').classList.remove('busy'); }, 200);
     return;
   }
   if (!v.videoWidth) { verdict('miss', 'No camera', 'The camera has not started.'); return; }
-  busy = true; $('fire').classList.add('busy'); unlockAudio();
+  lastShot = now; const seq = ++shotSeq; gapWait(); unlockAudio();
+  const latest = () => seq === shotSeq;               // a newer shot's result shouldn't be covered by an older miss
   const empty = fireState() === 'ok' && me.ammo <= 0;
   if (!empty && fireState() === 'ok') {          // a real shot: use a bullet
     me.ammo--; reloadMsg(''); updateFire();
@@ -1069,11 +1102,13 @@ async function fire() {
     // a game QR code in view? (it takes priority over shooting)
     const qr = await findQR(cv2, cv);
     if (qr !== null) { thumb(cv, [], null, cw, ch, ZONE * W, ZONE * H); useQR(qr); return; }
-    if (fireState() === 'out') { verdict('miss', 'You\'re out', 'No lives left. Point at a lives QR code and press the button to get back in.'); return; }
+    if (fireState() === 'out') { if (latest()) verdict('miss', 'You\'re out', 'No lives left. Point at a lives QR code and press the button to get back in.'); return; }
     if (empty) {
+      beep([120, 90], 0.06);
+      if (!latest() || reloading) return;            // holding to reload: the floor warning says what to do
       verdict('miss', 'Out of ammo', `Point the camera at the floor and hold the button for ${gun.reloadMs / 1000} seconds to reload.`);
       reloadMsg(atFloor() === null ? `Out of ammo: hold the button for ${gun.reloadMs / 1000} seconds to reload.` : 'Out of ammo: point at the floor and hold the button to reload.');
-      beep([120, 90], 0.06); return;
+      return;
     }
     const t0 = performance.now();
     const [resA, resB] = await scan([g.getImageData(0, 0, cw, ch), g2.getImageData(0, 0, ww, wh)]);
@@ -1089,10 +1124,10 @@ async function fire() {
     // practising: any band counts. In a game: your own band number doesn't
     const firm = res.filter(r => r.kind === 'h' && r.strong && (role === 'solo' || r.id !== me.player));
     const target = firm.filter(onCross).sort((a, b) => a.distToCentre - b.distToCentre)[0];
-    thumb(cv, res, target, cw, ch, zx, zy);
+    if (latest()) thumb(cv, res, target, cw, ch, zx, zy);
     if (target) {
       shootAt(target.id, target.unitPx, ms);
-    } else {
+    } else if (latest()) {
       const off = firm[0], faint = res.find(r => r.kind === 'h' && !r.strong && r.lines >= 3), mine = res.find(r => r.strong && r.id === me.player && onCross(r));
       if (mine) { // shot their own band number: a warning, not a hit
         verdict('miss', "Don't shoot yourself!", `That's band ${me.player}, your own number. To test with it, use Practise, or pick a different number in the lobby.`);
@@ -1107,9 +1142,7 @@ async function fire() {
         : `No band under the crosshair. (${ms} ms)`);
     }
   } catch (e) {
-    verdict('miss', 'Could not read', String(e && e.message || e));
-  } finally {
-    setTimeout(() => { busy = false; $('fire').classList.remove('busy'); }, 250);
+    if (latest()) verdict('miss', 'Could not read', String(e && e.message || e));
   }
 }
 

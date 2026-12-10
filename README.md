@@ -12,8 +12,8 @@ Play at https://montypud.github.io/phone-tag/ once GitHub Pages is switched on f
 ## Game rules so far
 - Everyone starts with 3 lives. A hit costs a life, and the player who was hit is safe for 3 seconds. While safe they can't be hit, and they can't shoot either.
 - With no lives left you're out: your Fire button only scans QR codes.
-- Guns: settings for each gun (ammo, reload time, hit-zone size, sound) sit in GUNS near the top of the game code. The first gun, the Blaster, has 6 rounds and a 5-second reload.
-- Reload: point the camera at the floor and hold the button for the reload time. Lifting the phone or letting go early cancels the reload. On phones with no tilt sensor, just hold the button.
+- Guns: settings for each gun (ammo, reload time, time between shots, hit-zone size, sound) sit in GUNS near the top of the game code. The first gun, the Blaster, has 6 rounds, a 5-second reload and 0.3 seconds between shots.
+- Reload: point the camera at the floor and hold the button for the reload time. When out of ammo, holding the button while not pointing down shows a "Point at the floor" warning; lifting the phone mid-reload shows it again and restarts the count. Letting go cancels. On phones with no tilt sensor, just hold the button.
 - The game screen is landscape: camera on the left, controls on the right.
 - QR pick-ups: the codes the game reacts to are listed in the "QR code register" in the design doc. So far there is one, `PT:REFILL-LIVES`, which gives the scanner all 3 lives back. A printable copy is in `print/`.
 - Practice mode has an eye-test chart setting that turns one photo of the chart into a reading range for 50 mm and 80 mm bands.
