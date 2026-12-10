@@ -46,6 +46,8 @@ select,input{border:2px solid var(--line);background:#000;color:var(--ink);paddi
 .view svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .hud{position:absolute;left:0;right:0;bottom:0;padding:10px 14px;background:linear-gradient(transparent,rgb(0 0 0/.75));font:700 26px/1.1 "Barlow Condensed",sans-serif;color:#fff;pointer-events:none}
 .hud.hit{color:#5ee08f}.hud:empty{display:none}
+.locktag{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:#1f9d55;color:#fff;font:700 18px "Barlow Condensed",sans-serif;padding:4px 12px;border-radius:8px;pointer-events:none;white-space:nowrap}.locktag:empty{display:none}
+#shutter{width:auto;flex:1;min-height:44px}
 .camerr{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--mute)}
 .ctl{display:flex;gap:12px;align-items:center;margin:10px 0}
 .ctl input[type=range]{flex:1;min-height:40px;accent-color:var(--hv);background:transparent;border:0;padding:0}
@@ -124,9 +126,12 @@ select,input{border:2px solid var(--line);background:#000;color:var(--ink);paddi
     <div class="camerr" id="camerr" hidden></div>
     <div class="shotfx" id="shotfx"></div>
     <div class="hud" id="hud" aria-hidden="true"></div>
+    <div class="locktag" id="lockTag" aria-live="polite"></div>
   </div>
   <div class="wrap">
     <div class="ctl" id="zoomRow" hidden><small>Zoom</small><input id="zoom" type="range" min="1" max="1" step="0.1" value="1" aria-label="Zoom"><small id="zoomVal">1×</small></div>
+    <div class="ctl" id="shutRow" hidden><small>Shutter</small><select id="shutter" aria-label="Shutter speed"><option value="auto">Auto</option><option value="250">1/250 s</option><option value="500">1/500 s (sharper)</option><option value="1000">1/1000 s (sharpest)</option></select></div>
+    <div class="ctl"><small id="shutNote"></small></div>
     <div class="ctl"><small id="res">Starting camera…</small></div>
     <div class="firebar"><button class="fire" id="fire" type="button">FIRE</button></div>
     <div class="chartbox" id="chartBox" hidden>
@@ -571,7 +576,7 @@ const BC = window.BandCode;
 const N = BC.CODES_H.length;            // players (18)
 const ZONE = 0.15;                      // a hit needs the band within 15% of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261209-2153';          // build stamp; version.json on the site holds the newest one
+const VERSION = '20261210-2118';          // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -831,6 +836,7 @@ async function startCam() {
     z.value = track.getSettings().zoom || caps.zoom.min; $('zoomVal').textContent = (+z.value).toFixed(1) + '×';
     $('zoomRow').hidden = false;
   }
+  setupShutter(caps);
   const show = () => { $('res').textContent = `Camera ${v.videoWidth}×${v.videoHeight}`; drawSight(); };
   if (v.videoWidth) show(); else v.addEventListener('loadedmetadata', show, { once: true });
 }
@@ -838,6 +844,29 @@ $('zoom').addEventListener('input', () => {
   const z = +$('zoom').value; $('zoomVal').textContent = z.toFixed(1) + '×';
   try { track.applyConstraints({ advanced: [{ zoom: z }] }); } catch (e) { }
 });
+// Faster shutter = less motion blur (and a grainier, darker picture). Only some phones let a web page set it.
+let shutCaps = null;
+function setupShutter(caps) {
+  shutCaps = caps && caps.exposureTime && Array.isArray(caps.exposureMode) && caps.exposureMode.includes('manual') ? caps : null;
+  $('shutRow').hidden = !shutCaps;
+  if (!shutCaps) return;
+  $('shutter').value = store.get('shutter', '500');
+  applyShutter();
+}
+async function applyShutter() {
+  if (!track || !shutCaps) return;
+  const val = $('shutter').value; store.set('shutter', val);
+  try {
+    if (val === 'auto') { await track.applyConstraints({ advanced: [{ exposureMode: 'continuous' }] }); $('shutNote').textContent = ''; return; }
+    const c = shutCaps, n = +val;
+    const t = Math.min(c.exposureTime.max, Math.max(c.exposureTime.min, 10000 / n));            // units of 100 µs
+    const adv = { exposureMode: 'manual', exposureTime: t };
+    if (c.iso && c.iso.max) adv.iso = Math.min(c.iso.max, Math.max(c.iso.min, 800 * n / 250)); // brighten to make up
+    await track.applyConstraints({ advanced: [adv] });
+    $('shutNote').textContent = 'If the picture is too dark, choose Auto or a slower setting.';
+  } catch (e) { $('shutNote').textContent = 'This phone did not accept that setting.'; }
+}
+$('shutter').addEventListener('change', applyShutter);
 function stopCam() { try { stream && stream.getTracks().forEach(t => t.stop()); } catch (e) { } stream = null; track = null; }
 // crosshair and hit zone, drawn over the part of the view where the picture actually is
 function drawSight() {
@@ -846,34 +875,80 @@ function drawSight() {
   const s = Math.max(box.width / v.videoWidth, box.height / v.videoHeight); // the view fills its box (cover)
   const pw = v.videoWidth * s / box.width * 100, ph = v.videoHeight * s / box.height * 100;
   const zx = ZONE * pw, zy = ZONE * ph * (v.videoWidth / v.videoHeight) * (box.height / box.width) * (box.width / box.height);
-  $('sight').innerHTML = `<rect x="${50 - zx}" y="${50 - ZONE * ph}" width="${2 * zx}" height="${2 * ZONE * ph}" fill="none" stroke="#e3122d" stroke-width="2" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>
-    <path d="M${50 - 7} 50H${50 - 2}M${50 + 2} 50H${50 + 7}M50 ${50 - 9}V${50 - 3}M50 ${50 + 3}V${50 + 9}" stroke="#ffd60a" stroke-width="3" vector-effect="non-scaling-stroke"/>`;
+  const on = !!(lock && lock.id), col = on ? '#5ee08f' : '#ffd60a';
+  $('sight').innerHTML = `<rect x="${50 - zx}" y="${50 - ZONE * ph}" width="${2 * zx}" height="${2 * ZONE * ph}" fill="none" stroke="${on ? '#5ee08f' : '#e3122d'}" stroke-width="${on ? 4 : 2}" ${on ? '' : 'stroke-dasharray="6 4"'} vector-effect="non-scaling-stroke"/>
+    <path d="M${50 - 7} 50H${50 - 2}M${50 + 2} 50H${50 + 7}M50 ${50 - 9}V${50 - 3}M50 ${50 + 3}V${50 + 9}" stroke="${col}" stroke-width="3" vector-effect="non-scaling-stroke"/>`;
+  $('lockTag').textContent = on ? 'ON TARGET · ' + (role === 'solo' ? 'band ' : 'P') + lock.id : '';
 }
 new ResizeObserver(drawSight).observe($('view'));
 
 // ---------- reading bands ----------
-let worker = null;
-try {
-  const url = URL.createObjectURL(new Blob([$('dec').textContent + '\nonmessage=function(e){var d=e.data;postMessage(d.imgs.map(function(i){return BandCode.scan({data:new Uint8ClampedArray(i.buf),width:i.w,height:i.h},d.opts)}))};'], { type: 'text/javascript' }));
-  worker = new Worker(url);
-} catch (e) { worker = null; }
+function makeWorker() {
+  try {
+    const url = URL.createObjectURL(new Blob([$('dec').textContent + '\nonmessage=function(e){var d=e.data;postMessage(d.imgs.map(function(i){return BandCode.scan({data:new Uint8ClampedArray(i.buf),width:i.w,height:i.h},d.opts)}))};'], { type: 'text/javascript' }));
+    return { w: new Worker(url) };
+  } catch (e) { return { w: null }; }
+}
+const shotWorker = makeWorker(), aimWorker = makeWorker(); // shots never wait behind the aiming loop
 const SCAN = { kinds: ['h'], rotated: true, angles: [0, -12, 12, -24, 24, -36, 36] };
 // reads several images at once: returns one result list per image
-function scan(imgs, opts) {
-  opts = opts || SCAN;
+function scan(imgs, opts, wk) {
+  opts = opts || SCAN; wk = wk || shotWorker;
   return new Promise((res, rej) => {
-    if (!worker) { setTimeout(() => { try { res(imgs.map(i => BC.scan(i, opts))); } catch (e) { rej(e); } }, 0); return; }
-    worker.onmessage = e => res(e.data);
-    worker.onerror = e => { e.preventDefault(); worker = null; rej(new Error('Reader stopped')); };
-    worker.postMessage({ opts, imgs: imgs.map(i => ({ buf: i.data.buffer, w: i.width, h: i.height })) }, imgs.map(i => i.data.buffer));
+    if (!wk.w) { setTimeout(() => { try { res(imgs.map(i => BC.scan(i, opts))); } catch (e) { rej(e); } }, 0); return; }
+    wk.w.onmessage = e => res(e.data);
+    wk.w.onerror = e => { e.preventDefault(); wk.w = null; rej(new Error('Reader stopped')); };
+    wk.w.postMessage({ opts, imgs: imgs.map(i => ({ buf: i.data.buffer, w: i.width, h: i.height })) }, imgs.map(i => i.data.buffer));
   });
 }
+
+// ---------- aiming: keep reading around the crosshair, so Fire can answer straight away ----------
+const AIM = 0.2;                                                     // read the middle ±20% of the frame
+const AIM_OPTS = { kinds: ['h'], rotated: false, angles: [0, -12, 12, -24, 24], step: 4 }; // heads are mostly upright
+const LOCK_MS = 800;                                                 // a lock older than this isn't used
+let lock = null;                                                     // {id, t, unitPx, ms}
+const aimCv = document.createElement('canvas');
+function setLock(l) {
+  const was = lock && lock.id;
+  lock = l;
+  if ((l && l.id) !== was) drawSight();
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+(async function aimLoop() {
+  for (;;) {
+    await sleep(40);
+    const v = $('video');
+    if ($('game').hidden || document.hidden || chartOn() || fireState() !== 'ok' || !v.videoWidth) { if (lock) setLock(null); await sleep(250); continue; }
+    try {
+      const W = v.videoWidth, H = v.videoHeight, cw = Math.round(W * AIM * 2), ch = Math.round(H * AIM * 2);
+      aimCv.width = cw; aimCv.height = ch;
+      const g = aimCv.getContext('2d', { willReadFrequently: true });
+      const t0 = performance.now();
+      g.drawImage(v, Math.round((W - cw) / 2), Math.round((H - ch) / 2), cw, ch, 0, 0, cw, ch);
+      const [res] = await scan([g.getImageData(0, 0, cw, ch)], AIM_OPTS, aimWorker);
+      const zx = ZONE * W, zy = ZONE * H, cx = cw / 2, cy = ch / 2;
+      const t = res.filter(r => r.kind === 'h' && r.strong && (role === 'solo' || r.id !== me.player) &&
+        r.box[2] > cx - zx && r.box[0] < cx + zx && r.box[3] > cy - zy && r.box[1] < cy + zy)
+        .sort((a, b) => Math.hypot(a.cx - cx, a.cy - cy) - Math.hypot(b.cx - cx, b.cy - cy))[0];
+      setLock(t ? { id: t.id, t: t0, unitPx: t.unitPx, ms: Math.round(performance.now() - t0) } : null);
+    } catch (e) { await sleep(500); }
+  }
+})();
 function verdict(cls, t, d) { $('verdict').className = 'verdict ' + cls; $('verdict').textContent = t; $('detail').textContent = d; $('ack').textContent = ''; $('ack').className = 'ack'; $('hud').className = 'hud ' + cls; $('hud').textContent = t === 'Ready' ? '' : t; }
 let busy = false;
 async function fire() {
   if (busy || $('game').hidden || fireState() === 'safe') return;
   if (chartOn()) return chartShot();
   const v = $('video');
+  if (fireState() === 'ok' && lock && performance.now() - lock.t < LOCK_MS) {   // already on target: shoot now
+    busy = true; $('fire').classList.add('busy'); unlockAudio();
+    $('shotfx').classList.remove('go'); void $('shotfx').offsetWidth; $('shotfx').classList.add('go');
+    beep([1400, 700], 0.05, 'sawtooth');
+    thumb(aimCv, [], null, aimCv.width, aimCv.height, ZONE * v.videoWidth, ZONE * v.videoHeight);
+    shootAt(lock.id, lock.unitPx, 0);
+    setTimeout(() => { busy = false; $('fire').classList.remove('busy'); }, 200);
+    return;
+  }
   if (!v.videoWidth) { verdict('miss', 'No camera', 'The camera has not started.'); return; }
   busy = true; $('fire').classList.add('busy'); unlockAudio();
   $('shotfx').classList.remove('go'); void $('shotfx').offsetWidth; $('shotfx').classList.add('go');
@@ -908,14 +983,7 @@ async function fire() {
     const target = firm.filter(onCross).sort((a, b) => a.distToCentre - b.distToCentre)[0];
     thumb(cv, res, target, cw, ch, zx, zy);
     if (target) {
-      verdict('hit', role === 'solo' ? `Read band ${target.id}` : `On target: ${label(target.id)}`, `Stripes ${target.unitPx.toFixed(1)} px · read in ${ms} ms`);
-      if (role === 'solo') { buzz(60); beep([880, 1320], 0.07); }
-      if (role === 'online') {
-        const shot = Math.random().toString(36).slice(2, 10), a = $('ack');
-        a.className = 'ack wait'; a.textContent = `Telling ${label(target.id)}'s phone…`;
-        pending[shot] = { target: target.id, timer: setTimeout(() => { delete pending[shot]; a.className = 'ack wait'; a.textContent = `No reply. Is anyone in this game wearing band ${target.id}?`; }, 5000) };
-        send({ t: 'hit', shot, shooter: me.player, target: target.id });
-      } else addFeed(`Practice: read band ${target.id}`);
+      shootAt(target.id, target.unitPx, ms);
     } else {
       const off = firm[0], faint = res.find(r => r.kind === 'h' && !r.strong && r.lines >= 3), mine = res.find(r => r.strong && r.id === me.player && onCross(r));
       if (mine) { // shot their own band number: a warning, not a hit
@@ -935,6 +1003,18 @@ async function fire() {
   } finally {
     setTimeout(() => { busy = false; $('fire').classList.remove('busy'); }, 250);
   }
+}
+
+// a shot that found its target (from the aiming lock, or from reading the frame after pressing)
+function shootAt(id, unitPx, ms) {
+  verdict('hit', role === 'solo' ? `Read band ${id}` : `On target: ${label(id)}`, `Stripes ${unitPx.toFixed(1)} px · ` + (ms ? `read in ${ms} ms` : 'instant (already locked on)'));
+  if (role === 'solo') { buzz(60); beep([880, 1320], 0.07); }
+  if (role === 'online') {
+    const shot = Math.random().toString(36).slice(2, 10), a = $('ack');
+    a.className = 'ack wait'; a.textContent = `Telling ${label(id)}'s phone…`;
+    pending[shot] = { target: id, timer: setTimeout(() => { delete pending[shot]; a.className = 'ack wait'; a.textContent = `No reply. Is anyone in this game wearing band ${id}?`; }, 5000) };
+    send({ t: 'hit', shot, shooter: me.player, target: id });
+  } else addFeed(`Practice: read band ${id}`);
 }
 
 // ---------- QR codes ----------
