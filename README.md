@@ -10,6 +10,12 @@ Play at https://montypud.github.io/phone-tag/ once GitHub Pages is switched on f
 - No pictures leave the phone.
 
 ## Game rules so far
+- Lobby: after starting or joining a game, everyone waits in the lobby, which lists each player's band number and name. Whoever pressed "Start a new game" is the host.
+- The host picks a game type, sets the kills needed to win, and presses "Start the game". Every hit that costs a life counts as a kill.
+  - Team vs team: the host puts each player on Red or Blue. The first team to reach the kills wins. Shooting someone on your own team doesn't count, and brings up a "You shot your friend! Are you really their friend?" warning.
+  - All on all: the first player to reach the kills wins.
+- The host's phone keeps the score, so every phone shows the same one. The host can also end a game early.
+- When the game ends, every phone shows the scores and how many times you hit, and were hit by, each player. "Back to the lobby" gets ready for the next game.
 - Everyone starts with 3 lives. A hit costs a life, and the player who was hit is safe for 3 seconds. While safe they can't be hit, and they can't shoot either.
 - With no lives left you're out: your Fire button only scans QR codes.
 - Guns: settings for each gun (ammo, reload time, time between shots, hit-zone size, sound) sit in GUNS near the top of the game code. The first gun, the Blaster, has 6 rounds, a 5-second reload and 0.3 seconds between shots.
