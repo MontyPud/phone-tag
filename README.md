@@ -5,9 +5,16 @@ A camera tag game for phones. Players wear printed striped headbands (code v3, p
 Play at https://montypud.github.io/phone-tag/ once GitHub Pages is switched on for this repository (Settings → Pages → Branch: main, /root).
 
 - Everything is in `index.html`, including the band reader and the MQTT.js library (5.10.1, MIT licence).
+- It also bundles qrcode-generator 1.4.4 by Kazuhiko Arase (MIT licence) to draw the join QR code.
 - Phones pass hits to each other through a free public MQTT server: EMQX by default, with HiveMQ as a backup.
 - Messages travel on topics named after the game code. Anyone who knows the code can see them, so use first names only.
 - No pictures leave the phone.
+
+## Joining and privacy
+- The host's lobby shows a QR code. Scan it with a phone's own camera app, or with "Scan the host's QR code" on the start page, or open the join link the host shares.
+- The QR code and link carry the game code and a secret key, after the `#`, which browsers never send to any server.
+- Every game message is scrambled with that key (AES-GCM, using the browser's built-in Web Crypto) before it goes to the public message server, so the server and anyone else listening only see scrambled text. Typing the 4-character code alone isn't enough to join.
+- The server can still see that a game exists, when messages are sent and roughly how big they are.
 
 ## Game rules so far
 - Lobby: after starting or joining a game, everyone waits in the lobby, which lists each player's band number and name. Whoever pressed "Start a new game" is the host.
