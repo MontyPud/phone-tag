@@ -839,7 +839,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
     <p>Wear a striped band, point your phone at someone else's band and fire.</p>
   </div></div>
   <div class="wrap form">
-    <label>Your name<input id="name" maxlength="20" autocomplete="off" placeholder="e.g. Sam"></label>
+    <label>Your name<input id="name" maxlength="20" autocomplete="off" enterkeyhint="done" placeholder="e.g. Sam"></label>
     <label>The number on your band<select id="player"></select></label>
     <button class="pri" id="host" type="button">Start a new game</button>
     <div class="or">or join a game someone has started</div>
@@ -882,7 +882,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
       <div class="form" style="padding:0;gap:14px">
         <label>Game type<select id="mode"><option value="team">Team vs team</option><option value="ffa">All on all</option></select></label>
         <p class="note" id="modeHelp" style="margin:0"></p>
-        <label><span id="targetLabel">Kills a team needs to win</span><input id="target" type="number" inputmode="numeric" min="1" max="99" value="10"></label>
+        <label><span id="targetLabel">Kills a team needs to win</span><input id="target" type="number" inputmode="numeric" enterkeyhint="done" min="1" max="99" value="10"></label>
         <p class="note" style="margin:0">Every hit that costs a life counts as a kill.</p>
         <button class="pri" id="start" type="button">Start the game</button>
         <div class="err" id="startErr" hidden></div>
@@ -933,6 +933,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
       <div class="gbar"><b id="gcode">Practice</b><span id="gstat">Just you</span></div>
       <div class="score" id="score"></div>
       <div class="rmsg" id="reloadMsg" aria-live="polite"></div>
+      <div class="ctl" id="camRow" hidden><small>Camera</small><select id="camPick" aria-label="Which camera"></select></div>
       <div class="ctl" id="zoomRow" hidden><small>Zoom</small><input id="zoom" type="range" min="1" max="1" step="0.1" value="1" aria-label="Zoom"><small id="zoomVal">1×</small></div>
       <div class="ctl" id="shutRow" hidden><small>Shutter</small><select id="shutter" aria-label="Shutter speed"><option value="auto">Auto</option><option value="250">1/250 s</option><option value="500">1/500 s (sharper)</option><option value="1000">1/1000 s (sharpest)</option></select></div>
       <div class="ctl"><small id="shutNote"></small></div>
@@ -1401,7 +1402,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261219-1645';          // build stamp; version.json on the site holds the newest one
+const VERSION = '20261219-1815';          // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -1706,17 +1707,24 @@ async function connectGame(c, host, secret) {
     if (ch) { renderRoster(); netStatus(); }
   }, 10000);
 }
-function ready() {
+function ready(dir) {
   if (!me.name.trim()) { lobbyError('Type your name first.'); $('name').focus(); return false; }
-  lobbyError(''); unlockAudio(); askTilt(); goLandscape(); return true;
+  lobbyError(''); unlockAudio(); askTilt(); goFull(dir); return true;
 }
-// full screen and turned sideways where the phone allows (Android); iPhones show a "turn sideways" message instead
-function goLandscape() {
+// the game is played sideways; the lobby and results are upright
+const wantOrient = () => $('game').hidden ? 'portrait' : 'landscape';
+// full screen and turned the right way where the phone allows (Android); iPhones show a "turn sideways" message in the game instead
+function goFull(dir) {
+  dir = dir || wantOrient();
   try {
     const d = document.documentElement;
-    const req = d.requestFullscreen ? d.requestFullscreen({ navigationUI: 'hide' }) : null;
-    Promise.resolve(req).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => { });
+    const req = !document.fullscreenElement && d.requestFullscreen ? d.requestFullscreen({ navigationUI: 'hide' }) : null;
+    Promise.resolve(req).then(() => lockOrient(dir)).catch(() => { });
   } catch (e) { }
+}
+function lockOrient(dir) {
+  dir = dir || wantOrient();
+  try { if (screen.orientation && screen.orientation.lock && (document.fullscreenElement || installed())) screen.orientation.lock(dir).catch(() => { }); } catch (e) { }
 }
 const installed = () => { try { return matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; } catch (e) { return false; } };
 let lastFull = 0;
@@ -1725,7 +1733,7 @@ function backToFullscreen(e) {
   if ($('game').hidden && $('room').hidden && $('results').hidden) return;     // only once a game or practice has begun
   if (e && e.type === 'keydown' && e.key === 'Escape') return;
   if (Date.now() - lastFull < 1500) return;
-  lastFull = Date.now(); goLandscape();
+  lastFull = Date.now(); goFull();
 }
 document.addEventListener('pointerup', backToFullscreen, true);   // a tap counts as permission to go full screen on its release
 document.addEventListener('keydown', backToFullscreen, true);     // so does a trigger button
@@ -1748,12 +1756,12 @@ function leaveLandscape() {
   try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) { }
   try { if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); } catch (e) { }
 }
-$('host').onclick = () => { if (ready()) connectGame(newCode(), true, b64u.enc(crypto.getRandomValues(new Uint8Array(16)))); };
+$('host').onclick = () => { if (ready('portrait')) connectGame(newCode(), true, b64u.enc(crypto.getRandomValues(new Uint8Array(16)))); };
 $('join').onclick = () => {
   if (!pendingJoin) { lobbyError('To join, scan the QR code on the host\u2019s screen, or open the join link they share.'); return; }
-  if (ready()) connectGame(pendingJoin.code, false, pendingJoin.key);
+  if (ready('portrait')) connectGame(pendingJoin.code, false, pendingJoin.key);
 };
-$('solo').onclick = () => { if (ready()) { role = 'solo'; client = null; startGPS(); enterGame(); } };
+$('solo').onclick = () => { if (ready('landscape')) { role = 'solo'; client = null; startGPS(); enterGame(); } };
 function leaveGame() {
   if (isHost() && client && client.connected) pub(base + '/setup', '', { retain: true, qos: 1 });   // close the game
   try { sessionStorage.removeItem('pt-key-' + code); sessionStorage.removeItem('pt-gk-' + code); } catch (e) { }
@@ -1857,12 +1865,22 @@ function renderAmmo() {
 // ---------- reloading: hold the button for the gun's reload time with the camera pointing at the floor ----------
 let tilt = { beta: 0, gamma: 0, t: -1e9 };
 window.addEventListener('deviceorientation', e => { if (e.beta !== null && e.gamma !== null) tilt = { beta: e.beta, gamma: e.gamma, t: performance.now() }; });
+// gravity from the accelerometer, which every phone has: z near 1 means lying flat (camera at the floor)
+let grav = { z: 0, t: -1e9 };
+window.addEventListener('devicemotion', e => {
+  const a = e.accelerationIncludingGravity;
+  if (!a || a.x === null || a.y === null || a.z === null) return;
+  const g = Math.hypot(a.x, a.y, a.z);
+  if (g > 4) grav = { z: Math.abs(a.z) / g, t: performance.now() };
+});
 // true / false, or null when this phone gives no tilt readings
 function atFloor() {
+  if (performance.now() - grav.t < 1500) return grav.z > 0.8;         // within about 37° of flat
   if (performance.now() - tilt.t > 1500) return null;
   return Math.abs(tilt.beta) < 35 && Math.abs(tilt.gamma) < 35;   // lying flat, screen up: the camera faces the floor
 }
 function askTilt() { // iPhones only give tilt readings after asking, from a tap
+  try { if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function') DeviceMotionEvent.requestPermission().catch(() => { }); } catch (e) { }
   try { if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') DeviceOrientationEvent.requestPermission().catch(() => { }); } catch (e) { }
 }
 // reloading = { start } while the button is held to reload; start is null while waiting for the camera to point at the floor
@@ -1935,7 +1953,10 @@ let stream = null, track = null;
 async function startCam() {
   $('camerr').hidden = true;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
+    const want = store.get('camId', '');
+    const size = { width: { ideal: 3840 }, height: { ideal: 2160 } };
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: Object.assign(want ? { deviceId: { exact: want } } : { facingMode: { ideal: 'environment' } }, size) }); }
+    catch (e) { if (!want) throw e; store.set('camId', ''); stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: Object.assign({ facingMode: { ideal: 'environment' } }, size) }); }
   } catch (e) {
     $('camerr').hidden = false;
     $('camerr').textContent = 'The camera could not start. Allow camera access for this page in the browser settings, then leave and rejoin.';
@@ -1952,9 +1973,27 @@ async function startCam() {
     $('zoomRow').hidden = false;
   }
   setupShutter(caps);
+  listCams();
   const show = () => { $('res').textContent = `Camera ${v.videoWidth}×${v.videoHeight}`; drawSight(); };
   if (v.videoWidth) show(); else v.addEventListener('loadedmetadata', show, { once: true });
 }
+// phones with several back cameras (wide, ultra-wide, macro): the browser doesn't always pick the main one
+async function listCams() {
+  try {
+    const cur = track && track.getSettings ? track.getSettings().deviceId : '';
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    const back = cams.filter(d => !/front|user|selfie/i.test(d.label));
+    const list = back.length >= 2 ? back : cams;
+    $('camRow').hidden = list.length < 2;
+    if (list.length < 2) return;
+    $('camPick').innerHTML = list.map((d, i) => `<option value="${esc(d.deviceId)}">${esc('Camera ' + (i + 1) + (d.label ? ' (' + d.label.replace(/^camera2 /, '').slice(0, 24) + ')' : ''))}</option>`).join('');
+    $('camPick').value = cur;
+  } catch (e) { }
+}
+$('camPick').addEventListener('change', () => {
+  store.set('camId', $('camPick').value);
+  $('zoomRow').hidden = true; stopCam(); startCam();
+});
 $('zoom').addEventListener('input', () => {
   const z = +$('zoom').value; $('zoomVal').textContent = z.toFixed(1) + '×';
   try { track.applyConstraints({ advanced: [{ zoom: z }] }); } catch (e) { }
@@ -2025,8 +2064,10 @@ function scan(imgs, opts, wk) {
 // ---------- aiming: keep reading around the crosshair, so Fire can answer straight away ----------
 const AIM = 0.2;                                                     // read the middle ±20% of the frame
 const AIM_OPTS = { kinds: ['h'], rotated: false, angles: [0, -12, 12, -24, 24], step: 4 }; // heads are mostly upright
-const LOCK_MS = 800;                                                 // a lock older than this isn't used
+const LOCK_MS = 800;                                                 // a lock older than this isn't used...
 let lock = null;                                                     // {id, t, unitPx, ms}
+let aimMs = 0, aimShown = 0, darkSince = 0, darkFixed = false;
+const lockWindow = () => Math.min(2000, Math.max(LOCK_MS, aimMs * 1.6 + 150)); // ...unless this phone reads slowly
 const aimCv = document.createElement('canvas');
 function setLock(l) {
   const was = lock && lock.id;
@@ -2045,7 +2086,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       const g = aimCv.getContext('2d', { willReadFrequently: true });
       const t0 = performance.now();
       g.drawImage(v, Math.round((W - cw) / 2), Math.round((H - ch) / 2), cw, ch, 0, 0, cw, ch);
-      const [res] = await scan([g.getImageData(0, 0, cw, ch)], AIM_OPTS, aimWorker);
+      const img = g.getImageData(0, 0, cw, ch);
+      checkDark(img);
+      const [res] = await scan([img], AIM_OPTS, aimWorker);
+      const took = performance.now() - t0;
+      aimMs = aimMs ? aimMs * 0.8 + took * 0.2 : took;
+      if (performance.now() - aimShown > 2000) { aimShown = performance.now(); $('res').textContent = `Camera ${W}×${H} · aiming reads take ${Math.round(aimMs)} ms`; }
       const zx = ZONE * W, zy = ZONE * H, cx = cw / 2, cy = ch / 2;
       const t = res.filter(r => r.kind === 'h' && r.strong && (role === 'solo' || r.id !== me.player) &&
         r.box[2] > cx - zx && r.box[0] < cx + zx && r.box[3] > cy - zy && r.box[1] < cy + zy)
@@ -2054,6 +2100,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     } catch (e) { await sleep(500); }
   }
 })();
+// a manual shutter can make some phones' pictures too dark to read anything: go back to Auto
+function checkDark(img) {
+  if (darkFixed || !shutCaps || $('shutter').value === 'auto') { darkSince = 0; return; }
+  const d = img.data; let sum = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4 * 97) { sum += d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; n++; }
+  if (sum / n > 40) { darkSince = 0; return; }
+  if (!darkSince) { darkSince = performance.now(); return; }
+  if (performance.now() - darkSince < 3000) return;
+  darkFixed = true; $('shutter').value = 'auto'; applyShutter().then(() => {
+    $('shutNote').textContent = 'The picture was too dark, so the shutter went back to Auto.';
+  });
+}
 function verdict(cls, t, d) { $('verdict').className = 'verdict ' + cls; $('verdict').textContent = t; $('detail').textContent = d; $('ack').textContent = ''; $('ack').className = 'ack'; $('hud').className = 'hud ' + cls; $('hud').textContent = t === 'Ready' ? '' : t; }
 let busy = false;            // only the test chart uses this now
 let lastShot = -1e9, shotSeq = 0;
@@ -2075,7 +2133,7 @@ async function fire() {
   const now = performance.now();
   if (now - lastShot < gun.fireGap) return;           // too soon after the last press
   const v = $('video');
-  if (fireState() === 'ok' && me.ammo > 0 && lock && performance.now() - lock.t < LOCK_MS) {   // already on target: shoot now
+  if (fireState() === 'ok' && me.ammo > 0 && lock && performance.now() - lock.t < lockWindow()) {   // already on target: shoot now
     lastShot = now; ++shotSeq; gapWait(); unlockAudio();
     const photo = hitPhoto(v);
     me.ammo--; reloadMsg(''); updateFire(); revealShot();
@@ -2314,6 +2372,7 @@ function enterGame() {
   feed.length = 0; $('feed').replaceChildren();
   verdict('', 'Ready', 'Put the crosshair on a band and fire.');
   shareMe(); if (!stream) startCam(); keepAwake(); updateFire(); renderScore();
+  hideKeyboard(); lockOrient('landscape');
 }
 
 // ---------- the lobby: players, game type, teams, kills to win ----------
@@ -2362,7 +2421,7 @@ function enterRoom() {
 function showRoom() {
   cancelReload(''); $('hitfx').hidden = true; $('friendfx').hidden = true; $('selffx').hidden = true;
   $('lobby').hidden = true; $('game').hidden = true; $('results').hidden = true; $('room').hidden = false;
-  window.scrollTo(0, 0);
+  window.scrollTo(0, 0); lockOrient('portrait');
   if (isHost() && setup.state !== 'playing') autoTeams();
   renderRoom(true);
 }
@@ -2450,6 +2509,9 @@ $('target').addEventListener('input', () => {
   clearTimeout(renderRoom.t); renderRoom.t = setTimeout(() => { publishSetup(); renderRoom(true); }, 400);
 });
 $('target').addEventListener('change', () => { if (isHost()) $('target').value = setup.target; });
+// the keyboard goes away when you press its Go/Done key, and whenever the game starts
+function hideKeyboard() { const a = document.activeElement; if (a && (a.tagName === 'INPUT' || a.tagName === 'SELECT' || a.tagName === 'TEXTAREA')) a.blur(); }
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') { e.preventDefault(); e.target.blur(); } }, true);
 function startProblem() {
   const rows = [...roster.values()];
   if (rows.length < 2) return 'You need at least 2 players. Others join by scanning the QR code.';
@@ -2469,7 +2531,7 @@ $('start').onclick = () => {
   const err = startProblem();
   $('startErr').hidden = !err; $('startErr').textContent = err;
   if (err) return;
-  unlockAudio(); goLandscape();
+  unlockAudio(); hideKeyboard(); goFull('landscape');
   const players = [...roster.values()].map(r => [r.player, r.name]).sort((a, b) => a[0] - b[0]);
   const id = Math.random().toString(36).slice(2, 10);
   tally = { id, seen: new Set(), hits: new Map() };
@@ -2545,7 +2607,7 @@ $('friendfx').addEventListener('click', () => { $('friendfx').hidden = true; });
 function showResults() {
   const st = setup; shownResults = st.id;
   cancelReload(''); $('hitfx').hidden = true; $('friendfx').hidden = true; $('selffx').hidden = true;
-  $('game').hidden = true; $('room').hidden = true; $('results').hidden = false; window.scrollTo(0, 0);
+  $('game').hidden = true; $('room').hidden = true; $('results').hidden = false; window.scrollTo(0, 0); hideKeyboard(); lockOrient('portrait');
   const team = st.mode === 'team', w = st.winner, mine = st.teams[me.player];
   const inIt = st.players.some(x => x[0] === me.player);
   let title, sub = '';
