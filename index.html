@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffd60a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Phone Tag">
 <title>Phone Tag</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
@@ -48,6 +54,7 @@ select,input{border:2px solid var(--line);background:#000;color:var(--ink);paddi
 #map{flex:1;min-height:0;background:#e5e3df}
 .mapnote{font-size:13px;line-height:1.3;color:var(--mute);padding:6px 10px 8px}
 .leaflet-container{font:12px Barlow,sans-serif}
+.leaflet-container .leaflet-control-attribution{font-size:10px;line-height:1.4;padding:0 4px;background:rgb(255 255 255/.75);color:#333;pointer-events:none}
 .mkw{background:none;border:0}
 .mk{width:30px;height:30px;margin:3px;border-radius:50%;display:grid;place-items:center;background:#666;color:#fff;border:2px solid #fff;box-shadow:0 1px 4px rgb(0 0 0/.55);font:700 17px/1 "Barlow Condensed",sans-serif}
 .mk.A{background:#e3122d}.mk.B{background:#1f6fff}.mk.foe{background:#e3122d}.mk.Y{background:var(--hv);color:#111}
@@ -838,6 +845,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
       <p>The game passes hits between phones through a free public message server. If one isn't working, try the other. Every phone in the game must use the same one.</p>
       <label>Server<select id="server"><option value="emqx">EMQX (default)</option><option value="hivemq">HiveMQ</option></select></label>
     </details>
+    <div class="note" id="installTip" hidden><p id="installText" style="margin:0 0 8px"></p><button id="installBtn" type="button" hidden style="width:100%">Install Phone Tag</button></div>
     <p class="note" id="ver"></p>
     <p class="note">Works on Wi-Fi or mobile data. The camera is only used on this phone to read bands; no pictures are sent anywhere. Game messages pass through a free public server, scrambled with a secret key that only reaches phones through the host's QR code or join link, so the server can't read them.</p>
   </div>
@@ -1386,7 +1394,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261219-1600';          // build stamp; version.json on the site holds the newest one
+const VERSION = '20261219-1615';          // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -1689,6 +1697,32 @@ function goLandscape() {
     Promise.resolve(req).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => { });
   } catch (e) { }
 }
+const installed = () => { try { return matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; } catch (e) { return false; } };
+let lastFull = 0;
+function backToFullscreen(e) {
+  if (installed() || document.fullscreenElement || !document.documentElement.requestFullscreen) return;
+  if ($('game').hidden && $('room').hidden && $('results').hidden) return;     // only once a game or practice has begun
+  if (e && e.type === 'keydown' && e.key === 'Escape') return;
+  if (Date.now() - lastFull < 1500) return;
+  lastFull = Date.now(); goLandscape();
+}
+document.addEventListener('pointerup', backToFullscreen, true);   // a tap counts as permission to go full screen on its release
+document.addEventListener('keydown', backToFullscreen, true);     // so does a trigger button
+// how to get the game with no browser bars at all: add it to the home screen
+let installEvt = null;
+function installTip() {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  $('installTip').hidden = installed();
+  $('installBtn').hidden = !installEvt;
+  $('installText').textContent = installEvt
+    ? 'For full screen with no browser bars, install the game and start it from its icon:'
+    : ios ? 'For a bigger screen: tap Share, then \u201cAdd to Home Screen\u201d, and start Phone Tag from its icon.'
+      : 'For full screen with no browser bars: in the browser\u2019s \u22ee menu, tap \u201cAdd to home screen\u201d or \u201cInstall app\u201d, then start Phone Tag from its icon.';
+}
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; installTip(); });
+window.addEventListener('appinstalled', () => { installEvt = null; installTip(); });
+$('installBtn').onclick = async () => { if (!installEvt) return; try { installEvt.prompt(); await installEvt.userChoice; } catch (e) { } installEvt = null; installTip(); };
+installTip();
 function leaveLandscape() {
   try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) { }
   try { if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); } catch (e) { }
@@ -2547,8 +2581,9 @@ function initMap() {
     boxZoom: false, keyboard: false, tap: false, zoomSnap: 0, zoomDelta: 0.5, maxZoom: 22, fadeAnimation: true });
   lmap.attributionControl.setPrefix(false);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 22, maxNativeZoom: 19,
-    attribution: '\u00a9 <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(lmap);
+    attribution: '\u00a9 OpenStreetMap' }).addTo(lmap);   // the credit OpenStreetMap asks for: it must stay visible on the map
   lmap.setView([51.5, -0.12], 3);
+  try { new ResizeObserver(() => { if (lmap && tab === 'map') { lmap.invalidateSize(); fitBox = null; drawMap(); } }).observe($('map')); } catch (e) { }
 }
 function drawMap() {
   if (!lmap) return;
