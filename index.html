@@ -44,8 +44,9 @@ select,input{border:2px solid var(--line);background:#000;color:var(--ink);paddi
 .note{color:var(--mute);font-size:14px}
 
 /* game */
-#game:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) 62px clamp(250px,40vw,420px);height:100dvh;overflow:hidden}
-.tabs{display:flex;flex-direction:column;gap:8px;padding:10px 6px;height:100dvh;background:#181816;border-left:1px solid var(--line);border-right:1px solid var(--line)}
+#game:not([hidden]){position:fixed;inset:0;z-index:1;display:grid;grid-template-columns:minmax(0,1fr) 62px clamp(250px,40vw,420px);grid-template-rows:100%;overflow:hidden}
+html:has(#game:not([hidden])),body:has(#game:not([hidden])){overflow:hidden;overscroll-behavior:none}
+.tabs{display:flex;flex-direction:column;gap:8px;padding:max(10px,env(safe-area-inset-top)) 6px max(10px,env(safe-area-inset-bottom));height:100%;min-height:0;overflow:hidden;background:#181816;border-left:1px solid var(--line);border-right:1px solid var(--line)}
 .tabs button{width:100%;min-height:62px;padding:6px 0;border:0;border-radius:12px;background:#2a2a27;color:#fff;display:grid;place-items:center;align-content:center;gap:3px;font:700 14px "Barlow Condensed",sans-serif;letter-spacing:.5px;box-shadow:none}
 .tabs button svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .tabs button.on{background:var(--hv);color:#111}
@@ -62,9 +63,9 @@ select,input{border:2px solid var(--line);background:#000;color:var(--ink);paddi
 .mk.shot{border-style:dashed}
 .mk{position:relative}
 .mk.dead::after{content:"\1F480";position:absolute;inset:-6px;display:grid;place-items:center;font-size:30px;line-height:1;opacity:.55;pointer-events:none}
-.view{position:relative;background:#000;width:100%;height:100dvh;overflow:hidden}
+.view{position:relative;background:#000;width:100%;height:100%;min-height:0;overflow:hidden}
 .view video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.side{display:flex;flex-direction:column;height:100dvh;min-height:0;padding-right:env(safe-area-inset-right)}
+.side{display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0}
 .ctrl{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
 .ammo{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0}
 .ammo .rounds{display:flex;gap:3px}.ammo .rounds i{width:7px;height:20px;border-radius:3px 3px 1px 1px;background:var(--hv)}.ammo .rounds i.spent{background:#3a3a36}
@@ -116,6 +117,7 @@ select,input{border:2px solid var(--line);background:#000;color:var(--ink);paddi
 .clash{color:var(--warn);font-weight:600;margin-top:6px}
 .feed{list-style:none;margin:0;padding:0}.feed li{padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}
 .feed time{color:var(--mute);margin-right:8px;font-variant-numeric:tabular-nums}
+.feed img.pic{display:block;width:100%;max-width:340px;margin-top:6px;border-radius:8px;border:2px solid var(--red)}
 .foot{display:flex;gap:10px;flex-wrap:wrap;margin:26px 0 50px}
 
 /* join QR code and scanner */
@@ -849,7 +851,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
     </details>
     <div class="note" id="installTip" hidden><p id="installText" style="margin:0 0 8px"></p><button id="installBtn" type="button" hidden style="width:100%">Install Phone Tag</button></div>
     <p class="note" id="ver"></p>
-    <p class="note">Works on Wi-Fi or mobile data. The camera is only used on this phone to read bands; no pictures are sent anywhere. Game messages pass through a free public server, scrambled with a secret key that only reaches phones through the host's QR code or join link, so the server can't read them.</p>
+    <p class="note">Works on Wi-Fi or mobile data. The camera reads bands on this phone. When you hit someone in a game, a small grainy black and white picture of what you saw is sent to that player only; it isn't saved anywhere. Game messages pass through a free public server, scrambled with a secret key that only reaches phones through the host's QR code or join link, so the server can't read them.</p>
   </div>
 </section>
 <div class="scanbox" id="scanBox" hidden>
@@ -1396,7 +1398,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261219-1630';          // build stamp; version.json on the site holds the newest one
+const VERSION = '20261219-1639';          // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -1445,10 +1447,14 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // ---------- feed ----------
 const feed = [];
-function addFeed(s) {
-  feed.unshift({ t: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }), s });
+function addFeed(s, img) {   // img: a hit photo, kept only in this list (and so only in memory) until the next game
+  feed.unshift({ t: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }), s, img });
   feed.length = Math.min(feed.length, 40);
-  $('feed').replaceChildren(...feed.map(f => { const li = document.createElement('li'), tm = document.createElement('time'); tm.textContent = f.t; li.append(tm, f.s); return li; }));
+  $('feed').replaceChildren(...feed.map(f => {
+    const li = document.createElement('li'), tm = document.createElement('time'); tm.textContent = f.t; li.append(tm, f.s);
+    if (f.img) { const im = document.createElement('img'); im.className = 'pic'; im.src = f.img; im.alt = 'What the shooter saw'; li.append(im); }
+    return li;
+  }));
 }
 
 // ---------- players ----------
@@ -1507,6 +1513,15 @@ function handleMsg(topic, buf) {
     if (!st && setup) hostGone = setup.host !== myKey;
     setup = st; afterSetup(); return;
   }
+  if (topic === base + '/pic') {
+    if (str.length > 70000) return;
+    let d; try { d = JSON.parse(str); } catch (e) { return; }
+    const from = int(d.from, 1, N), to = int(d.to, 1, N), img = typeof d.img === 'string' ? d.img : '';
+    if (!from || to !== me.player || !playing() || txt(d.g, 16) !== curGame) return;
+    if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > 60000) return;
+    addFeed(`${cap(label(from))} hit you. This is what they saw:`, img);
+    return;
+  }
   if (str.length > 2000) return;
   if (topic.startsWith(base + '/player/')) {
     const key = txt(topic.slice(base.length + 8), 40);
@@ -1557,7 +1572,7 @@ async function seal(topic, str) {
 // returns the message text, '' for an empty message (a record being removed), or null to ignore it
 async function unseal(topic, raw) {
   if (!raw) return '';
-  if (!gameKey || !raw.startsWith('E1.') || raw.length > 24000) return null;
+  if (!gameKey || !raw.startsWith('E1.') || raw.length > (topic.endsWith('/pic') ? 100000 : 24000)) return null;
   try {
     const all = b64u.dec(raw.slice(3));
     if (all.length < 29) return null;
@@ -1794,6 +1809,7 @@ function onEvent(m) {
       a.className = 'ack wait'; a.textContent = 'Their phone is running an old version of the game, so lives don\'t work for them. Reload the game on that phone.';
     } else if (m.status === 'hit') {
       me.given++; shareMe();
+      if (p.photo && client && client.connected) pub(base + '/pic', JSON.stringify({ g: curGame, shot: m.shot, from: me.player, to: m.target, img: p.photo }), { qos: 1 });
       verdict('hit', m.lives > 0 ? `Hit ${cap(label(m.target))}!` : `${cap(label(m.target))} is OUT!`, $('detail').textContent);
       a.className = 'ack ok'; a.textContent = m.lives > 0 ? `✓ ${m.lives} ${m.lives === 1 ? 'life' : 'lives'} left` : '✓ That was their last life';
       buzz(60); beep([880, 1320], 0.07);
@@ -2055,18 +2071,21 @@ async function fire() {
   const v = $('video');
   if (fireState() === 'ok' && me.ammo > 0 && lock && performance.now() - lock.t < LOCK_MS) {   // already on target: shoot now
     lastShot = now; ++shotSeq; gapWait(); unlockAudio();
+    const photo = hitPhoto(v);
     me.ammo--; reloadMsg(''); updateFire(); revealShot();
     $('shotfx').classList.remove('go'); void $('shotfx').offsetWidth; $('shotfx').classList.add('go');
     beep(gun.sound.freqs, gun.sound.dur, gun.sound.type);
     thumb(aimCv, [], null, aimCv.width, aimCv.height, ZONE * v.videoWidth, ZONE * v.videoHeight);
-    shootAt(lock.id, lock.unitPx, 0);
+    shootAt(lock.id, lock.unitPx, 0, photo);
     return;
   }
   if (!v.videoWidth) { verdict('miss', 'No camera', 'The camera has not started.'); return; }
   lastShot = now; const seq = ++shotSeq; gapWait(); unlockAudio();
   const latest = () => seq === shotSeq;               // a newer shot's result shouldn't be covered by an older miss
   const empty = fireState() === 'ok' && me.ammo <= 0;
+  let photo = null;
   if (!empty && fireState() === 'ok') {          // a real shot: use a bullet
+    photo = hitPhoto(v);
     me.ammo--; reloadMsg(''); updateFire(); revealShot();
     $('shotfx').classList.remove('go'); void $('shotfx').offsetWidth; $('shotfx').classList.add('go');
     beep(gun.sound.freqs, gun.sound.dur, gun.sound.type);
@@ -2108,7 +2127,7 @@ async function fire() {
     const target = firm.filter(onCross).sort((a, b) => a.distToCentre - b.distToCentre)[0];
     if (latest()) thumb(cv, res, target, cw, ch, zx, zy);
     if (target) {
-      shootAt(target.id, target.unitPx, ms);
+      shootAt(target.id, target.unitPx, ms, photo);
     } else if (latest()) {
       const off = firm[0], faint = res.find(r => r.kind === 'h' && !r.strong && r.lines >= 3), mine = res.find(r => r.strong && r.id === me.player && onCross(r));
       if (mine) { // shot their own band number: a warning, not a hit
@@ -2128,15 +2147,40 @@ async function fire() {
   }
 }
 
+// a grainy black and white photo of what the shooter saw, for the player they hit (in a game only)
+const picCv = document.createElement('canvas');
+function hitPhoto(v) {
+  if (!playing() || !v || !v.videoWidth) return null;
+  try {
+    const W = 288, H = Math.round(W * v.videoHeight / v.videoWidth);
+    picCv.width = W; picCv.height = H;
+    const g = picCv.getContext('2d', { willReadFrequently: true });
+    g.drawImage(v, 0, 0, W, H);
+    const d = g.getImageData(0, 0, W, H), px = d.data;
+    for (let i = 0; i < px.length; i += 4) {
+      let y = 0.3 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2];
+      y = (y - 128) * 1.35 + 128 + (Math.random() - 0.5) * 70;          // more contrast, plus film grain
+      y = y < 0 ? 0 : y > 255 ? 255 : y;
+      px[i] = px[i + 1] = px[i + 2] = y;
+    }
+    g.putImageData(d, 0, 0);
+    const zx = ZONE * W, zy = ZONE * H;                               // the shooter's hit zone and crosshair
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.5; g.setLineDash([5, 4]);
+    g.strokeRect(W / 2 - zx, H / 2 - zy, 2 * zx, 2 * zy); g.setLineDash([]);
+    g.beginPath(); g.moveTo(W / 2 - 12, H / 2); g.lineTo(W / 2 + 12, H / 2); g.moveTo(W / 2, H / 2 - 12); g.lineTo(W / 2, H / 2 + 12); g.stroke();
+    return picCv.toDataURL('image/jpeg', 0.5);
+  } catch (e) { return null; }
+}
+
 // a shot that found its target (from the aiming lock, or from reading the frame after pressing)
-function shootAt(id, unitPx, ms) {
+function shootAt(id, unitPx, ms, photo) {
   verdict('hit', role === 'solo' ? `Read band ${id}` : `On target: ${label(id)}`, `Stripes ${unitPx.toFixed(1)} px · ` + (ms ? `read in ${ms} ms` : 'instant (already locked on)'));
   if (role === 'solo') { buzz(60); beep([880, 1320], 0.07); }
   if (role === 'online') {
     if (teamMate(id)) { friendly(id); send({ t: 'ff', g: curGame, shooter: me.player, target: id }); return; }
     const shot = Math.random().toString(36).slice(2, 10), a = $('ack');
     a.className = 'ack wait'; a.textContent = `Telling ${label(id)}'s phone…`;
-    pending[shot] = { target: id, timer: setTimeout(() => { delete pending[shot]; a.className = 'ack wait'; a.textContent = `No reply. Is anyone in this game wearing band ${id}?`; }, 5000) };
+    pending[shot] = { target: id, photo, timer: setTimeout(() => { delete pending[shot]; a.className = 'ack wait'; a.textContent = `No reply. Is anyone in this game wearing band ${id}?`; }, 5000) };
     send({ t: 'hit', g: curGame, shot, shooter: me.player, target: id });
   } else addFeed(`Practice: read band ${id}`);
 }

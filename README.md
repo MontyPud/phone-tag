@@ -17,6 +17,10 @@ Play at https://montypud.github.io/phone-tag/ once GitHub Pages is switched on f
 - Every game message is scrambled with that key (AES-GCM, using the browser's built-in Web Crypto) before it goes to the public message server, so the server and anyone else listening only see scrambled text. There is no way to join by typing a code.
 - The server can still see that a game exists, when messages are sent and roughly how big they are.
 
+## Hit photos
+- When a shot hits in a game, the shooter's phone sends the player who was hit a small grainy black and white picture of what it saw at that moment (288 px wide, about 9 KB, with the hit zone and crosshair drawn on). It appears in that player's feed only, scrambled like every other message.
+- It's taken at the press of Fire but only sent once the target's phone has confirmed the hit. It's kept in memory in the feed and is gone when the next game starts or the player leaves; nothing is saved to the phone.
+
 ## Full screen
 - The game asks the browser for full screen when you start or join a game or practise. Chrome leaves full screen whenever it asks a permission question (camera, location), so the game asks again on your next tap or trigger press.
 - For no browser bars at all, add the game to the home screen (Chrome's ⋮ menu: "Add to home screen" or "Install app"; on iPhone: Share, "Add to Home Screen") and start it from its icon. `manifest.webmanifest` and `icons/` make it open full screen and sideways.
