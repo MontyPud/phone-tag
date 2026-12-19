@@ -154,6 +154,9 @@ details canvas{display:block;width:200px;max-width:100%;height:auto;margin:8px a
 .hitfx{position:fixed;inset:0;z-index:10;background:var(--red);color:#fff;display:grid;place-items:center;text-align:center;padding:24px;animation:flash .5s steps(2) 3}
 .hitfx b{display:block;font:700 clamp(90px,28vw,160px)/.9 "Barlow Condensed",sans-serif}
 .hitfx span{font:600 24px Barlow,sans-serif}
+.hitrow{display:flex;align-items:center;justify-content:center;gap:clamp(16px,4vw,40px);flex-wrap:wrap}
+.hitpic{height:min(62vh,62vw);max-width:55vw;border:4px solid #fff;border-radius:10px;box-shadow:0 6px 24px rgb(0 0 0/.45);animation:picin .25s ease-out}
+@keyframes picin{from{transform:scale(.85);opacity:0}to{transform:none;opacity:1}}
 @keyframes flash{50%{background:#fff;color:var(--red)}}
 .hitfx.pick{background:#1f9d55;animation:none}
 .hitfx.friend{background:#7b2cff;color:#fff;animation:ffx .3s linear infinite}
@@ -958,7 +961,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
 </section>
 
 <div class="hitfx self" id="selffx" hidden role="alert"><div><b>OI!</b><span>Don't shoot yourself!</span><br><span id="selfWhy" style="font-size:16px"></span></div></div>
-<div class="hitfx" id="hitfx" hidden role="alert"><div><b id="hitTitle">HIT!</b><span id="hitBy"></span><br><span id="hitLives" style="font-size:18px"></span></div></div>
+<div class="hitfx" id="hitfx" hidden role="alert"><div class="hitrow"><div><b id="hitTitle">HIT!</b><span id="hitBy"></span><br><span id="hitLives" style="font-size:18px"></span></div><img id="hitPic" class="hitpic" alt="What the shooter saw" hidden></div></div>
 <div class="hitfx pick" id="pickfx" hidden role="alert"><div><b>♥♥♥</b><span>Lives refilled!</span></div></div>
 <div class="hitfx friend" id="friendfx" hidden role="alert"><div><b>YOU SHOT YOUR FRIEND!</b><span>Are you really their friend?</span><br><span id="friendWho" style="font-size:18px"></span></div></div>
 
@@ -1398,7 +1401,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261219-1639';          // build stamp; version.json on the site holds the newest one
+const VERSION = '20261219-1645';          // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -1520,6 +1523,7 @@ function handleMsg(topic, buf) {
     if (!from || to !== me.player || !playing() || txt(d.g, 16) !== curGame) return;
     if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > 60000) return;
     addFeed(`${cap(label(from))} hit you. This is what they saw:`, img);
+    if (!$('hitfx').hidden && txt(d.shot, 16) === onEvent.lastShot) { $('hitPic').src = img; $('hitPic').hidden = false; }
     return;
   }
   if (str.length > 2000) return;
@@ -1785,6 +1789,8 @@ function onEvent(m) {
       $('hitTitle').textContent = me.lives > 0 ? 'HIT!' : 'OUT!';
       $('hitBy').textContent = 'by ' + label(m.shooter);
       $('hitLives').textContent = me.lives > 0 ? `${me.lives} ${me.lives === 1 ? 'life' : 'lives'} left · safe for 3 seconds` : 'No lives left. Scan a lives QR code to get back in.';
+      $('hitPic').hidden = true; $('hitPic').removeAttribute('src');
+      onEvent.lastShot = m.shot;   // the photo for this hit will carry the same shot id
       $('hitfx').hidden = false;
       buzz(me.lives > 0 ? [300, 100, 300] : [600, 150, 600]); beep(me.lives > 0 ? [300, 180, 120] : [300, 200, 140, 90], 0.16);
       clearTimeout(onEvent.t); onEvent.t = setTimeout(() => { $('hitfx').hidden = true; }, SAFE_MS);

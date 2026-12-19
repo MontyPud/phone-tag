@@ -18,7 +18,7 @@ Play at https://montypud.github.io/phone-tag/ once GitHub Pages is switched on f
 - The server can still see that a game exists, when messages are sent and roughly how big they are.
 
 ## Hit photos
-- When a shot hits in a game, the shooter's phone sends the player who was hit a small grainy black and white picture of what it saw at that moment (288 px wide, about 9 KB, with the hit zone and crosshair drawn on). It appears in that player's feed only, scrambled like every other message.
+- When a shot hits in a game, the shooter's phone sends the player who was hit a small grainy black and white picture of what it saw at that moment (288 px wide, about 9 KB, with the hit zone and crosshair drawn on). It appears in that player's feed only, scrambled like every other message, and also beside the red HIT! (or OUT!) screen while that's showing.
 - It's taken at the press of Fire but only sent once the target's phone has confirmed the hit. It's kept in memory in the feed and is gone when the next game starts or the player leaves; nothing is saved to the phone.
 
 ## Full screen
