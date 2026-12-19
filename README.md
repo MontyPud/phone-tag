@@ -7,13 +7,13 @@ Play at https://montypud.github.io/phone-tag/ once GitHub Pages is switched on f
 - Everything is in `index.html`, including the band reader and the MQTT.js library (5.10.1, MIT licence).
 - It also bundles qrcode-generator 1.4.4 by Kazuhiko Arase (MIT licence) to draw the join QR code.
 - Phones pass hits to each other through a free public MQTT server: EMQX by default, with HiveMQ as a backup.
-- Messages travel on topics named after the game code. Anyone who knows the code can see them, so use first names only.
+- Messages travel on topics named after a 4-character game code, scrambled with the game's secret key (see below). The code isn't shown on screen any more: players join only by QR code or link.
 - No pictures leave the phone.
 
 ## Joining and privacy
-- The host's lobby shows a QR code. Scan it with a phone's own camera app, or with "Scan the host's QR code" on the start page, or open the join link the host shares.
+- The lobby shows a QR code on every player's phone, not just the host's, with a "Share the join link" button (also in the game panel under "Let someone join this game"). Scan it with a phone's own camera app, or with "Scan the host's QR code" on the start page, or open a shared join link. Then press "Join the game".
 - The QR code and link carry the game code and a secret key, after the `#`, which browsers never send to any server.
-- Every game message is scrambled with that key (AES-GCM, using the browser's built-in Web Crypto) before it goes to the public message server, so the server and anyone else listening only see scrambled text. Typing the 4-character code alone isn't enough to join.
+- Every game message is scrambled with that key (AES-GCM, using the browser's built-in Web Crypto) before it goes to the public message server, so the server and anyone else listening only see scrambled text. There is no way to join by typing a code.
 - The server can still see that a game exists, when messages are sent and roughly how big they are.
 
 ## Game rules so far
@@ -25,7 +25,7 @@ Play at https://montypud.github.io/phone-tag/ once GitHub Pages is switched on f
 - When the game ends, every phone shows the scores and how many times you hit, and were hit by, each player. "Back to the lobby" gets ready for the next game.
 - Everyone starts with 3 lives. A hit costs a life, and the player who was hit is safe for 3 seconds. While safe they can't be hit, and they can't shoot either.
 - With no lives left you're out: your Fire button only scans QR codes.
-- Guns: settings for each gun (ammo, reload time, time between shots, hit-zone size, sound) sit in GUNS near the top of the game code. The first gun, the Blaster, has 6 rounds, a 5-second reload and 0.3 seconds between shots.
+- Guns: settings for each gun (ammo, reload time, time between shots, hit-zone size, sound) sit in GUNS near the top of the game code. The first gun, the Blaster, has 6 rounds, a 5-second reload and 1 second between shots. After each shot the Fire button fills from left to right, like the reload, until it can fire again.
 - Reload: point the camera at the floor and hold the button for the reload time. When out of ammo, holding the button while not pointing down shows a "Point at the floor" warning; lifting the phone mid-reload shows it again and restarts the count. Letting go cancels. On phones with no tilt sensor, just hold the button.
 - The game screen is landscape: camera on the left, controls on the right.
 - QR pick-ups: the codes the game reacts to are listed in the "QR code register" in the design doc. So far there is one, `PT:REFILL-LIVES`, which gives the scanner all 3 lives back. A printable copy is in `print/`.

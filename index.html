@@ -63,6 +63,7 @@ select,input{border:2px solid var(--line);background:#000;color:var(--ink);paddi
 .ctl input[type=range]{flex:1;min-height:40px;accent-color:var(--hv);background:transparent;border:0;padding:0}
 .ctl small{color:var(--mute);white-space:nowrap}
 .fire{--p:0%;flex:none;width:clamp(112px,15vw,170px);min-height:66px;border:0;border-radius:14px;background:var(--red);color:#fff;font:700 30px/1 "Barlow Condensed",sans-serif;letter-spacing:1px;box-shadow:0 5px 0 #8d0a1b;transition:transform .06s;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;padding:0 8px}
+.fire.cooling{background:linear-gradient(to right,var(--red) var(--p),#4a4a4a var(--p))}
 .fire.reload{background:#4a4a4a;color:#ffd60a;box-shadow:0 5px 0 #2a2a2a;font-size:24px}
 .fire.reloading{background:linear-gradient(to right,var(--red) var(--p),#4a4a4a var(--p));color:#fff;font-size:22px}
 .fire:active{transform:translateY(3px)}
@@ -154,7 +155,7 @@ details canvas{display:block;width:200px;max-width:100%;height:auto;margin:8px a
     <button class="pri" id="host" type="button">Start a new game</button>
     <div class="or">or join a game someone has started</div>
     <button id="scanJoin" type="button">Scan the host's QR code</button>
-    <div class="row"><input id="code" class="code" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters" inputmode="text" aria-label="Game code"><button id="join" type="button">Join</button></div>
+    <button class="pri" id="join" type="button" hidden>Join the game</button>
     <button id="solo" type="button">Practise on my own</button>
     <div class="err" id="lobErr" hidden></div>
     <div class="note" id="lobNote" aria-live="polite"></div>
@@ -180,7 +181,7 @@ details canvas{display:block;width:200px;max-width:100%;height:auto;margin:8px a
   <div class="wrap form">
     <div class="joinqr" id="joinQR">
       <canvas id="qrCanvas" width="10" height="10" aria-label="QR code to join this game"></canvas>
-      <p>Scan with a phone's camera to join this game.</p>
+      <p>Scan with a phone's camera to join this game. Every player can show or share this.</p>
       <button id="shareLink" type="button">Share the join link</button>
       <small>Anyone with this QR code or link can join and read the game's messages, so only share it with players.</small>
     </div>
@@ -256,7 +257,7 @@ details canvas{display:block;width:200px;max-width:100%;height:auto;margin:8px a
       </div>
       <div class="sec"><h2>Players</h2><div id="plist"></div><div class="clash" id="clash" hidden></div></div>
       <div class="sec"><h2>Feed</h2><ol class="feed" id="feed"></ol></div>
-      <details class="note" id="gameQR"><summary>Let someone join this game</summary><canvas id="qrCanvas2" width="10" height="10" aria-label="QR code to join this game"></canvas>They'll wait in the lobby for the next game.</details>
+      <details class="note" id="gameQR"><summary>Let someone join this game</summary><canvas id="qrCanvas2" width="10" height="10" aria-label="QR code to join this game"></canvas>They'll wait in the lobby for the next game.<button id="shareLink2" type="button" style="width:100%;margin-top:8px">Share the join link</button></details>
       <div class="foot"><button id="leave" type="button">Leave game</button><button id="endGame" type="button" hidden>End the game now</button></div>
     </div>
   </aside>
@@ -692,12 +693,12 @@ const BC = window.BandCode;
 const N = BC.CODES_H.length;            // players (18)
 // Guns. Each gun has its own ammo, reload time, time between shots, hit-zone size and sound; more can be added here later.
 const GUNS = {
-  blaster: { name: 'Blaster', ammo: 6, reloadMs: 5000, fireGap: 300, zone: 0.15, sound: { freqs: [1400, 700], dur: 0.05, type: 'sawtooth' } },
+  blaster: { name: 'Blaster', ammo: 6, reloadMs: 5000, fireGap: 1000, zone: 0.15, sound: { freqs: [1400, 700], dur: 0.05, type: 'sawtooth' } },
 };
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261215-2208';          // build stamp; version.json on the site holds the newest one
+const VERSION = '20261219-1450';          // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -870,14 +871,21 @@ function pub(topic, str, opts, done) {
 function parseJoin(t) { const m = /#join=([A-Z0-9]{4})\.([A-Za-z0-9_-]{22})(?![A-Za-z0-9_-])/.exec(String(t || '')); return m ? { code: m[1], key: m[2] } : null; }
 function joinLink() { return location.origin + location.pathname + '#join=' + code + '.' + keyText; }
 function gotJoin(j, how) {
-  pendingJoin = j; $('code').value = j.code; lobbyError('');
-  $('lobNote').textContent = `${how} game ${j.code}. ${me.name.trim() ? 'Check your band number, then press Join.' : 'Type your name and pick your band, then press Join.'}`;
+  pendingJoin = j; lobbyError('');
+  try { sessionStorage.setItem('pt-join', j.code + '.' + j.key); } catch (e) { }   // so a reloaded page can go back to it
+  $('join').hidden = false;
+  $('scanJoin').textContent = 'Scan a different QR code';
+  $('lobNote').textContent = `${how} ${me.name.trim() ? 'Check your band number, then press "Join the game".' : 'Type your name and pick your band, then press "Join the game".'}`;
 }
-(function () {   // opened from a join link (or a phone camera scanning the QR code)
-  const j = parseJoin(location.hash);
-  if (!j) return;
-  gotJoin(j, 'Joining');
-  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { }   // don't leave the key in the address bar
+(function () {   // opened from a join link (or a phone camera scanning the QR code), or reloaded after scanning
+  let j = parseJoin(location.hash);
+  if (j) {
+    gotJoin(j, 'Found a game to join.');
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { }   // don't leave the key in the address bar
+    return;
+  }
+  try { j = parseJoin('#join=' + (sessionStorage.getItem('pt-join') || '')); } catch (e) { }
+  if (j) gotJoin(j, 'You scanned a game earlier.');
 })();
 function drawQR(cv, text) {
   const q = qrcode(0, 'M'); q.addData(text); q.make();
@@ -887,13 +895,15 @@ function drawQR(cv, text) {
   g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = '#000';
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) g.fillRect((c + m) * sz, (r + m) * sz, sz, sz);
 }
-$('shareLink').onclick = async () => {
+async function shareJoin(btn) {
   const url = joinLink();
-  try { if (navigator.share) { await navigator.share({ title: 'Phone Tag', text: `Join my Phone Tag game (${code})`, url }); return; } }
+  try { if (navigator.share) { await navigator.share({ title: 'Phone Tag', text: 'Join my Phone Tag game', url }); return; } }
   catch (e) { if (e && e.name === 'AbortError') return; }
-  try { await navigator.clipboard.writeText(url); $('shareLink').textContent = 'Link copied'; setTimeout(() => { $('shareLink').textContent = 'Share the join link'; }, 2500); }
+  try { await navigator.clipboard.writeText(url); btn.textContent = 'Link copied'; setTimeout(() => { btn.textContent = 'Share the join link'; }, 2500); }
   catch (e) { window.prompt('Copy this join link:', url); }
-};
+}
+$('shareLink').onclick = () => shareJoin($('shareLink'));
+$('shareLink2').onclick = () => shareJoin($('shareLink2'));
 // the start page's "Scan the host's QR code" button
 let scanStream = null, scanTimer = null;
 function stopScan() {
@@ -917,7 +927,7 @@ $('scanJoin').onclick = async () => {
       cv.getContext('2d', { willReadFrequently: true }).drawImage(v, 0, 0, cv.width, cv.height);
       let t = null; try { t = await findQR(cv); } catch (e) { }
       const j = t && parseJoin(t);
-      if (j) { stopScan(); gotJoin(j, 'Found'); buzz([80]); beep([660, 990], 0.08); $('join').focus(); return; }
+      if (j) { stopScan(); gotJoin(j, 'Found a game to join.'); buzz([80]); beep([660, 990], 0.08); $('join').focus(); return; }
       if (t) $('scanMsg').textContent = 'That QR code isn’t a game invitation. Point at the QR code on the host’s lobby screen.';
     }
     if (scanStream) scanTimer = setTimeout(tick, 250);
@@ -992,12 +1002,8 @@ function leaveLandscape() {
 }
 $('host').onclick = () => { if (ready()) connectGame(newCode(), true, b64u.enc(crypto.getRandomValues(new Uint8Array(16)))); };
 $('join').onclick = () => {
-  const c = $('code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (c.length !== 4) { lobbyError('Scan the QR code on the host\u2019s screen to join, or open the join link they share.'); return; }
-  let k = pendingJoin && pendingJoin.code === c ? pendingJoin.key : null;
-  if (!k) { try { k = sessionStorage.getItem('pt-gk-' + c); } catch (e) { } }
-  if (!k) { lobbyError('To join, scan the QR code on the host\u2019s screen, or open the join link they share. Game messages are scrambled with a secret key, so the code alone isn\u2019t enough.'); return; }
-  if (ready()) connectGame(c, false, k);
+  if (!pendingJoin) { lobbyError('To join, scan the QR code on the host\u2019s screen, or open the join link they share.'); return; }
+  if (ready()) connectGame(pendingJoin.code, false, pendingJoin.key);
 };
 $('solo').onclick = () => { if (ready()) { role = 'solo'; client = null; enterGame(); } };
 function leaveGame() {
@@ -1117,7 +1123,8 @@ function floorWarn(on) {
 function startReload() {
   const b = $('fire');
   reloading = { start: null };
-  b.classList.remove('reload', 'off', 'busy'); b.classList.add('reloading'); b.disabled = false;
+  cancelAnimationFrame(gapWait.raf);
+  b.classList.remove('reload', 'off', 'cooling'); b.classList.add('reloading'); b.disabled = false;
   reloadMsg('');
   const step = () => {
     if (!reloading) return;
@@ -1298,9 +1305,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 function verdict(cls, t, d) { $('verdict').className = 'verdict ' + cls; $('verdict').textContent = t; $('detail').textContent = d; $('ack').textContent = ''; $('ack').className = 'ack'; $('hud').className = 'hud ' + cls; $('hud').textContent = t === 'Ready' ? '' : t; }
 let busy = false;            // only the test chart uses this now
 let lastShot = -1e9, shotSeq = 0;
-function gapWait() {         // the button dims until the gun can fire again
-  const b = $('fire'); b.classList.add('busy');
-  clearTimeout(gapWait.t); gapWait.t = setTimeout(() => b.classList.remove('busy'), gun.fireGap);
+function gapWait() {         // after each shot the button fills from the left, like the reload, until the gun can fire again
+  const b = $('fire'), t0 = performance.now();
+  cancelAnimationFrame(gapWait.raf);
+  b.classList.add('cooling');
+  const step = () => {
+    const p = Math.min(1, (performance.now() - t0) / gun.fireGap);
+    if (reloading || p >= 1 || b.classList.contains('reload')) { b.classList.remove('cooling'); if (!reloading) b.style.removeProperty('--p'); return; }
+    b.style.setProperty('--p', (p * 100).toFixed(1) + '%');
+    gapWait.raf = requestAnimationFrame(step);
+  };
+  step();
 }
 async function fire() {
   if ($('game').hidden || fireState() === 'safe') return;
@@ -1514,7 +1529,7 @@ function enterGame() {
   me.given = 0; me.taken = 0; me.lives = LIVES; me.safeUntil = 0; me.ammo = gun.ammo; reloadMsg(''); shareMe();
   $('chartBox').hidden = role !== 'solo'; $('chartMode').checked = false; $('chartSet').hidden = true; $('chartOut').innerHTML = '';
   $('lobby').hidden = true; $('room').hidden = true; $('results').hidden = true; $('game').hidden = false; window.scrollTo(0, 0);
-  $('gcode').textContent = role === 'solo' ? 'Practice' : 'Game ' + code;
+  $('gcode').textContent = role === 'solo' ? 'Practice' : (setup && MODES[setup.mode]) || 'Online game';
   if (role === 'online') roster = new Map(roster);
   feed.length = 0; $('feed').replaceChildren();
   verdict('', 'Ready', 'Put the crosshair on a band and fire.');
@@ -1590,7 +1605,7 @@ function renderRoom(force) {
   const key = JSON.stringify([rows.map(([k, r]) => [k, r.name, r.player, r.v]), st, host, hostHere, hostGone, !!(client && client.connected)]);
   if (!force && key === roomKey) return;
   roomKey = key;
-  $('roomTitle').textContent = 'Game ' + code;
+  $('roomTitle').textContent = 'Lobby';
   $('roomSub').textContent = host ? 'You\u2019re the host. Others join by scanning the QR code.' : 'Others join by scanning the QR code.';
   // players table
   let h = `<tr><th>Band</th><th>Name</th>${team ? '<th>Team</th>' : ''}</tr>`;
