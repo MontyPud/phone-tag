@@ -6,6 +6,7 @@ Play at https://montypud.github.io/phone-tag/ once GitHub Pages is switched on f
 
 - Everything is in `index.html`, including the band reader and the MQTT.js library (5.10.1, MIT licence).
 - It also bundles qrcode-generator 1.4.4 by Kazuhiko Arase (MIT licence) to draw the join QR code.
+- And Leaflet 1.9.4 (BSD 2-Clause licence) for the map, which shows OpenStreetMap's street map (© OpenStreetMap contributors).
 - Phones pass hits to each other through a free public MQTT server: EMQX by default, with HiveMQ as a backup.
 - Messages travel on topics named after a 4-character game code, scrambled with the game's secret key (see below). The code isn't shown on screen any more: players join only by QR code or link.
 - No pictures leave the phone.
@@ -15,6 +16,14 @@ Play at https://montypud.github.io/phone-tag/ once GitHub Pages is switched on f
 - The QR code and link carry the game code and a secret key, after the `#`, which browsers never send to any server.
 - Every game message is scrambled with that key (AES-GCM, using the browser's built-in Web Crypto) before it goes to the public message server, so the server and anyone else listening only see scrambled text. There is no way to join by typing a code.
 - The server can still see that a game exists, when messages are sent and roughly how big they are.
+
+## Buttons and the map
+- A strip of buttons sits between the camera view and the right-hand panel: Chat (greyed out, coming later), Map and Feed. Feed shows the usual panel under the Fire button and ammo; Map shows the map there instead. Leave game and End the game now are in the Feed view.
+- Phones ask for their location in the lobby. During a game each phone sends its GPS position every 3 seconds and every time it fires, scrambled like everything else.
+- Team vs team: you see yourself and your team in your team's colour. An opponent appears where they were when they fired, solid for 5 seconds and fading away over the next 5.
+- All on all: you see yourself (yellow); anyone else appears the same way when they fire.
+- The map is north-up and zooms itself: it shows at least 30 m x 30 m, and zooms out to fit everyone shown when they spread out. It can't be dragged or pinched.
+- Every phone receives every position (it only shows the ones above), so a determined player could dig opponents' positions out of their phone.
 
 ## Game rules so far
 - Lobby: after starting or joining a game, everyone waits in the lobby, which lists each player's band number and name. Whoever pressed "Start a new game" is the host.
