@@ -24,9 +24,9 @@ Play at https://montypud.github.io/phone-tag/ once GitHub Pages is switched on f
 ## Buttons and the map
 - A strip of buttons sits between the camera view and the right-hand panel: Chat (greyed out, coming later), Map and Feed. Feed shows the usual panel under the Fire button and ammo; Map shows the map there instead. Leave game and End the game now are in the Feed view.
 - Phones ask for their location in the lobby. During a game each phone sends its GPS position every 3 seconds and every time it fires, scrambled like everything else.
-- Team vs team: you see yourself and your team in your team's colour. An opponent appears where they were when they fired, solid for 5 seconds and fading away over the next 5.
-- All on all: you see yourself (yellow); anyone else appears the same way when they fire.
-- The map is north-up and zooms itself: it shows at least 30 m x 30 m, and zooms out to fit everyone shown when they spread out. It can't be dragged or pinched.
+- Team vs team: you see yourself and your team in your team's colour, with a see-through skull over anyone who is out (they still show, so teammates can see them heading for a respawn point). An opponent appears where they were when they fired, in their team colour, solid for 5 seconds and fading away over the next 5.
+- All on all: you see yourself (yellow); anyone else appears the same way when they fire (red, with a dashed border).
+- The map is north-up and zooms itself to fit every player's position, including players it isn't showing, so the zoom hints at where opponents might be. It shows at least 30 m x 30 m and at most 1 km x 1 km around you (anything further away is ignored). It can't be dragged or pinched.
 - Every phone receives every position (it only shows the ones above), so a determined player could dig opponents' positions out of their phone.
 
 ## Game rules so far

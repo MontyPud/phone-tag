@@ -60,6 +60,8 @@ select,input{border:2px solid var(--line);background:#000;color:var(--ink);paddi
 .mk.A{background:#e3122d}.mk.B{background:#1f6fff}.mk.foe{background:#e3122d}.mk.Y{background:var(--hv);color:#111}
 .mk.me{width:36px;height:36px;margin:0;border:3px solid #fff;outline:3px solid #111;font-size:20px}
 .mk.shot{border-style:dashed}
+.mk{position:relative}
+.mk.dead::after{content:"\1F480";position:absolute;inset:-6px;display:grid;place-items:center;font-size:30px;line-height:1;opacity:.55;pointer-events:none}
 .view{position:relative;background:#000;width:100%;height:100dvh;overflow:hidden}
 .view video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .side{display:flex;flex-direction:column;height:100dvh;min-height:0;padding-right:env(safe-area-inset-right)}
@@ -1394,7 +1396,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261219-1615';          // build stamp; version.json on the site holds the newest one
+const VERSION = '20261219-1630';          // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -1517,7 +1519,7 @@ function handleMsg(topic, buf) {
     if (!d || !['hit', 'ack', 'qr', 'ff', 'pos', 'sp'].includes(d.t)) return;
     if (d.t === 'pos' || d.t === 'sp') {
       const p = int(d.p, 1, N), lat = Number(d.lat), lon = Number(d.lon);
-      if (p && isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) onPos(p, lat, lon, d.t === 'sp', txt(d.g, 16));
+      if (p && isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) onPos(p, lat, lon, d.t === 'sp', txt(d.g, 16), d.l === undefined ? null : int(d.l, 0, 9));
       return;
     }
     if (d.t === 'qr') { const p = int(d.player, 1, N); if (p && QR_CODES[d.code]) onPickup(p, d.code); return; }
@@ -2548,12 +2550,13 @@ function stopGPS() {
 // phones only report a new position when they move, so the last one stays good while the GPS is on
 const gpsFresh = () => !!myPos && gpsErr !== 'denied';
 const r6 = v => Math.round(v * 1e6) / 1e6;
-function sendPos() { if (playing() && gpsFresh()) send({ t: 'pos', g: curGame, p: me.player, lat: r6(myPos.lat), lon: r6(myPos.lon) }, 0); }
+function sendPos() { if (playing() && gpsFresh()) send({ t: 'pos', g: curGame, p: me.player, lat: r6(myPos.lat), lon: r6(myPos.lon), l: me.lives }, 0); }
 function revealShot() { if (playing() && gpsFresh()) send({ t: 'sp', g: curGame, p: me.player, lat: r6(myPos.lat), lon: r6(myPos.lon) }); }
-function onPos(p, lat, lon, shot, g) {
+function onPos(p, lat, lon, shot, g, lives) {
   if (!playing() || g !== curGame || p === me.player) return;
   const s = seen.get(p) || {};
   s.lat = lat; s.lon = lon; s.t = Date.now();
+  if (lives !== null && lives !== undefined) s.dead = lives === 0;
   if (shot) { s.shotLat = lat; s.shotLon = lon; s.shotT = Date.now(); }
   seen.set(p, s);
   if (tab === 'map') drawMap();
@@ -2561,19 +2564,30 @@ function onPos(p, lat, lon, shot, g) {
 // who is on the map right now, and how solid
 function mapPoints() {
   const now = Date.now(), pts = [], team = playing() && setup.mode === 'team', mine = team ? teamOf(me.player) : '';
-  if (gpsFresh()) pts.push({ k: 'me', p: me.player, lat: myPos.lat, lon: myPos.lon, cls: (team ? mine : 'Y') + ' me', op: 1 });
+  if (gpsFresh()) pts.push({ k: 'me', p: me.player, lat: myPos.lat, lon: myPos.lon, cls: (team ? mine : 'Y') + ' me' + (playing() && me.lives <= 0 ? ' dead' : ''), op: 1 });
   if (playing()) for (const [p, s] of seen) {
     if (team && mine && teamOf(p) === mine) {
       const age = now - s.t;
-      if (age < POS_GONE) pts.push({ k: 't' + p, p, lat: s.lat, lon: s.lon, cls: mine, op: age < POS_STALE ? 1 : 0.45 });
+      if (age < POS_GONE) pts.push({ k: 't' + p, p, lat: s.lat, lon: s.lon, cls: mine + (s.dead ? ' dead' : ''), op: age < POS_STALE ? 1 : 0.45 });   // a skull over teammates who are out
       continue;
     }
     if (s.shotT) {
       const a = now - s.shotT;
-      if (a < REVEAL_MS + FADE_MS) pts.push({ k: 's' + p, p, lat: s.shotLat, lon: s.shotLon, cls: (team ? teamOf(p) || 'foe' : 'foe') + ' shot', op: a < REVEAL_MS ? 1 : Math.max(0, 1 - (a - REVEAL_MS) / FADE_MS) });
+      if (a < REVEAL_MS + FADE_MS) pts.push({ k: 's' + p, p, lat: s.shotLat, lon: s.shotLon, cls: team ? teamOf(p) || 'foe' : 'foe shot', op: a < REVEAL_MS ? 1 : Math.max(0, 1 - (a - REVEAL_MS) / FADE_MS) });
     }
   }
   return pts;
+}
+// where the map should look: everyone shown, plus every player whose position is known even if they aren't shown
+// (so the zoom hints at where opponents might be hiding), but never more than 1 km x 1 km around you
+const MAP_MAX_M = 1000;
+function zoomPoints(pts) {
+  const now = Date.now(), all = pts.slice();
+  if (playing()) for (const [, s] of seen) if (now - s.t < POS_GONE) all.push({ lat: s.lat, lon: s.lon });
+  const c = gpsFresh() ? myPos : pts[0] || all[0];
+  if (!c) return all;
+  const mLon = 111320 * Math.cos(c.lat * Math.PI / 180), half = MAP_MAX_M / 2;
+  return all.filter(q => Math.abs(q.lat - c.lat) * 111320 <= half && Math.abs(q.lon - c.lon) * mLon <= half);   // ignore anything unrealistically far away
 }
 function initMap() {
   if (lmap || !window.L) return;
@@ -2601,10 +2615,10 @@ function drawMap() {
   // my GPS accuracy, as a faint circle
   if (gpsFresh() && myPos.acc) { if (!meAcc) meAcc = L.circle([myPos.lat, myPos.lon], { radius: myPos.acc, stroke: false, fillColor: '#3b82f6', fillOpacity: 0.12, interactive: false }).addTo(lmap); else { meAcc.setLatLng([myPos.lat, myPos.lon]); meAcc.setRadius(myPos.acc); } }
   else if (meAcc) { meAcc.remove(); meAcc = null; }
-  fitMap(pts);
+  fitMap(zoomPoints(pts));
   mapNote(pts);
 }
-// zoom to everyone shown, never closer than 30 m x 30 m; only move when someone gets near the edge or it's far too zoomed out
+// zoom to the points given, never closer than 30 m x 30 m or wider than 1 km; only move when someone gets near the edge or it's far too zoomed out
 function fitMap(pts) {
   if (!pts.length) return;
   let s = Infinity, n = -Infinity, w = Infinity, e = -Infinity;
@@ -2621,7 +2635,8 @@ function fitMap(pts) {
   // when players are spread out, leave room round the edge so someone who moves a little stays on the map
   const spread = (n - s) * mLat > MAP_MIN_M + 1 || (e - w) * mLon > MAP_MIN_M + 1;
   const ph = spread ? (n - s) * 0.1 : 0, pw = spread ? (e - w) * 0.1 : 0;
-  fitBox = { s: s - ph, n: n + ph, w: w - pw, e: e + pw };
+  fitBox = { s: s - Math.min(ph, Math.max(0, (MAP_MAX_M / mLat - (n - s)) / 2)), n: n + Math.min(ph, Math.max(0, (MAP_MAX_M / mLat - (n - s)) / 2)),
+    w: w - Math.min(pw, Math.max(0, (MAP_MAX_M / mLon - (e - w)) / 2)), e: e + Math.min(pw, Math.max(0, (MAP_MAX_M / mLon - (e - w)) / 2)) };   // the edge room never takes it past 1 km
   lmap.fitBounds([[fitBox.s, fitBox.w], [fitBox.n, fitBox.e]], { padding: [22, 22], maxZoom: 22, animate: true, duration: 0.5 });   // padding leaves room for the markers themselves
 }
 function mapNote(pts) {
