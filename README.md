@@ -42,6 +42,8 @@ Play at https://montypud.github.io/phone-tag/ once GitHub Pages is switched on f
   - Move here, Defend here, Attack here: a map opens (drag and pinch to look around); tap the place you mean, then Send. Goes with your location and the place.
 - A red dot on the Chat button counts unread messages. A banner on the camera view shows each new one for 5 seconds; "genuinely hurt" stays up in red until tapped. Tapping a banner opens Read.
 - Read lists the game's messages, newest first, each with a small map: the sender's number where they were, the place they picked (if any, joined by a dashed line), and you. Your own sent messages are there too. Opening Read marks everything read; new ones carry a NEW tag.
+- Answering: every received message (except the host's restart) has Acknowledge and Decline buttons; you can change your mind. An acknowledged message shows on your Map view: the place picked (MOVE, DEFEND or ATTACK, with the sender's number and a dashed line from where they were), or for "Reinforce me!" and "genuinely hurt", where the sender was (REINFORCE or HURT). A declined one doesn't. The map also zooms to include acknowledged places.
+- The sender's copy in Read lists every player it was sent to with their status: Not delivered yet, Delivered, Acknowledged or Declined, and a count of each. In practice the pretend teammates get the message, then most acknowledge and some decline, a few seconds later.
 - Messages are scrambled like everything else. Every phone in the game receives every message and only shows the ones meant for it, so a determined player could dig the other team's messages out of their phone. Messages are kept in memory only and are cleared when the next game starts.
 
 ## Pausing when someone is hurt
