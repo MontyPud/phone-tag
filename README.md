@@ -26,12 +26,22 @@ Play at https://montypud.github.io/phone-tag/ once GitHub Pages is switched on f
 - For no browser bars at all, add the game to the home screen (Chrome's ⋮ menu: "Add to home screen" or "Install app"; on iPhone: Share, "Add to Home Screen") and start it from its icon. `manifest.webmanifest` and `icons/` make it open full screen and sideways.
 
 ## Buttons and the map
-- A strip of buttons sits between the camera view and the right-hand panel: Chat (greyed out, coming later), Map and Feed. Feed shows the usual panel under the Fire button and ammo; Map shows the map there instead. Leave game and End the game now are in the Feed view.
+- A strip of buttons sits between the camera view and the right-hand panel: Chat, Map and Feed. Chat shows messages (below). Feed shows the usual panel under the Fire button and ammo; Map shows the map there instead. Leave game and End the game now are in the Feed view.
 - Phones ask for their location in the lobby. During a game each phone sends its GPS position every 3 seconds and every time it fires, scrambled like everything else.
 - Team vs team: you see yourself and your team in your team's colour, with a see-through skull over anyone who is out (they still show, so teammates can see them heading for a respawn point). An opponent appears where they were when they fired, in their team colour, solid for 5 seconds and fading away over the next 5.
 - All on all: you see yourself (yellow); anyone else appears the same way when they fire (red, with a dashed border).
 - The map is north-up and zooms itself to fit every player's position, including players it isn't showing, so the zoom hints at where opponents might be. It shows at least 30 m x 30 m and at most 1 km x 1 km around you (anything further away is ignored). It can't be dragged or pinched.
 - Every phone receives every position (it only shows the ones above), so a determined player could dig opponents' positions out of their phone.
+
+## Messages (the Chat button)
+- During a game, Chat swaps the panel under the Fire button for two tabs: Compose and Read. It's greyed out in practice.
+- Compose: pick who it's for (Everyone, My team, or tick players: your team's players in team games, anyone in all on all), press Next, then pick a message:
+  - Actually I'm genuinely hurt, pause game: then Send. Goes with your location.
+  - Reinforce me!: then Send. Goes with your location.
+  - Move here, Defend here, Attack here: a map opens (drag and pinch to look around); tap the place you mean, then Send. Goes with your location and the place.
+- A red dot on the Chat button counts unread messages. A banner on the camera view shows each new one for 5 seconds; "genuinely hurt" stays up in red until tapped. Tapping a banner opens Read.
+- Read lists the game's messages, newest first, each with a small map: the sender's number where they were, the place they picked (if any, joined by a dashed line), and you. Your own sent messages are there too. Opening Read marks everything read; new ones carry a NEW tag.
+- Messages are scrambled like everything else. Every phone in the game receives every message and only shows the ones meant for it, so a determined player could dig the other team's messages out of their phone. Messages are kept in memory only and are cleared when the next game starts. "Genuinely hurt" is a message only: it doesn't stop the game by itself.
 
 ## Game rules so far
 - Lobby: after starting or joining a game, everyone waits in the lobby, which lists each player's band number and name. Whoever pressed "Start a new game" is the host.
