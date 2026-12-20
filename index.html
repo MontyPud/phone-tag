@@ -68,12 +68,12 @@ html:has(#game:not([hidden])),body:has(#game:not([hidden])){overflow:hidden;over
 .badge{position:absolute;top:3px;right:3px;min-width:22px;height:22px;padding:0 5px;border-radius:11px;background:#e3122d;color:#fff;border:2px solid #181816;font:700 13px/18px Barlow,sans-serif;letter-spacing:0;text-align:center}
 .chatbox{flex:1;min-height:0;display:flex;flex-direction:column}
 .ctabs{display:flex;gap:6px;padding:8px 10px 0}
-.ctabs button{flex:1;min-height:40px;border:0;border-radius:10px;background:#2a2a27;color:#fff;font:700 18px "Barlow Condensed",sans-serif;padding:0 6px}
+.ctabs button{flex:1;min-height:36px;border:0;border-radius:10px;background:#2a2a27;color:#fff;font:700 18px "Barlow Condensed",sans-serif;padding:0 6px}
 .ctabs button.on{background:var(--hv);color:#111}
 .cpane,.cstep{flex:1;min-height:0;display:flex;flex-direction:column}
 .cbody{flex:1;min-height:0;overflow-y:auto;padding:8px 10px;-webkit-overflow-scrolling:touch}
-.cfoot{display:flex;gap:8px;padding:6px 10px 8px;border-top:1px solid var(--line)}
-.cfoot button{flex:1;min-height:46px}
+.cfoot{position:relative;z-index:500;display:flex;gap:8px;padding:5px 10px 6px;border-top:1px solid var(--line);background:var(--bg)}   /* above the map's layers */
+.cfoot button{flex:1;min-height:38px;font-size:16px;border-radius:10px}
 .cfoot button:disabled{opacity:.4}
 .chint{margin:2px 0 8px;font-size:14px;line-height:1.3;color:var(--mute)}.chint b{color:var(--ink)}
 .csent{margin:0 0 8px;color:var(--ok);font-weight:600;font-size:14px;line-height:1.3}.csent:empty{display:none}
@@ -85,8 +85,9 @@ html:has(#game:not([hidden])),body:has(#game:not([hidden])){overflow:hidden;over
 .mty{display:grid;gap:0;font:700 20px/1.1 "Barlow Condensed",sans-serif;padding:6px 12px}
 .mty small{font:500 13px Barlow,sans-serif;color:var(--mute)}
 .mty.hurt{border-color:#e3122d;color:#ff8a8a}
-#pickMap{flex:1;min-height:110px;background:#e5e3df}
-.cstep .pickwrap{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 10px}
+#pickMap{flex:1;min-height:60px;background:#e5e3df;border-radius:8px}
+.cstep .pickwrap{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 10px 6px;overflow:hidden}
+#cLoc{flex:none;font-size:13px}
 .msgs{list-style:none;margin:0;padding:0}
 .msgs li{padding:8px 0 12px;border-bottom:1px solid var(--line)}
 .mh{display:flex;align-items:center;gap:8px;font-size:14px;line-height:1.2}
@@ -992,7 +993,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
         <div class="cstep" id="cStep2" hidden>
           <div class="cbody"><p class="chint">To <b id="cTo1"></b>. Pick a message:</p>
             <button class="mty restart" type="button" data-k="restart" hidden>▶ Restart the game<small>Goes to everyone and turns everyone’s guns back on</small></button>
-            <button class="mty hurt" type="button" data-k="hurt">⚠ Actually I’m genuinely hurt, pause game<small>Sends where you are, and stops everyone’s guns until the host restarts</small></button>
+            <button class="mty hurt" type="button" data-k="hurt">⚠ Actually I’m genuinely hurt, pause game<small>Always goes to everyone, with where you are. Stops everyone’s guns until the host restarts</small></button>
             <button class="mty" type="button" data-k="reinf">Reinforce me!<small>Sends where you are</small></button>
             <button class="mty" type="button" data-k="move">Move here<small>Pick the place on the map next</small></button>
             <button class="mty" type="button" data-k="defend">Defend here<small>Pick the place on the map next</small></button>
@@ -1001,7 +1002,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
           <div class="cfoot"><button id="cBack1" type="button">Back</button></div>
         </div>
         <div class="cstep" id="cStep3" hidden>
-          <div class="pickwrap"><p class="chint" style="margin-top:8px"><b id="cWhat"></b> to <b id="cTo2"></b></p><div id="pickMap" aria-label="Map: tap to pick the place"></div><p class="chint" id="cLoc" style="margin:6px 0 0" aria-live="polite"></p></div>
+          <div class="pickwrap"><p class="chint" style="margin:6px 0;flex:none"><b id="cWhat"></b> to <b id="cTo2"></b></p><div id="pickMap" aria-label="Map: tap to pick the place"></div><p class="chint" id="cLoc" style="margin:6px 0 0" aria-live="polite"></p></div>
           <div class="cfoot"><button id="cBack2" type="button">Back</button><button class="pri" id="cSend" type="button">Send</button></div>
         </div>
       </div>
@@ -1480,7 +1481,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261220-2230';         // build stamp; version.json on the site holds the newest one
+const VERSION = '20261220-2245';         // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -2926,8 +2927,9 @@ function clearMsgs() {
 // who I can pick one by one: my team's players (team vs team) or everyone else (all on all)
 function pickable() {
   if (!playing()) return [];
-  const team = setup.mode === 'team', mine = teamOf(me.player);
-  return setup.players.filter(([p]) => p !== me.player && (!team || teamOf(p) === mine));
+  if (setup.mode !== 'team') return [];          // all on all: no team, so nobody to message one by one
+  const mine = teamOf(me.player);
+  return setup.players.filter(([p]) => p !== me.player && !!mine && teamOf(p) === mine);
 }
 function toLabel(to) {
   if (!to) return '';
@@ -2960,19 +2962,27 @@ function chatStep(n) {
   [1, 2, 3].forEach(i => { $('cStep' + i).hidden = i !== n; });
   clearInterval(pickTimer);
   if (n === 1) renderTo();
-  if (n === 2) { $('cTo1').textContent = toLabel(cTo); document.querySelector('#cStep2 .mty.restart').hidden = !(isHost() && isPaused()); }
+  if (n === 2) {
+    $('cTo1').textContent = toLabel(cTo);
+    const all = !!cTo && cTo.k === 'all';    // to everyone: only "genuinely hurt" (and the host's restart)
+    document.querySelectorAll('#cStep2 .mty').forEach(b => { const k = b.dataset.k; b.hidden = k === 'restart' ? !(isHost() && isPaused()) : (all && k !== 'hurt'); });
+  }
   if (n === 3) showPick();
 }
 function renderTo() {
   const team = playing() && setup.mode === 'team', list = pickable(), mine = team ? teamOf(me.player) : '';
   if (cTo && cTo.k === 'some') { cTo.b = cTo.b.filter(p => list.some(x => x[0] === p)); if (!cTo.b.length) cTo = null; }
   if (cTo && cTo.k === 'team' && !team) cTo = null;
+  if (cTo && cTo.k === 'some' && !team) cTo = null;
   const on = x => x ? ' on" aria-pressed="true' : '" aria-pressed="false';
-  let h = `<button type="button" class="rc${on(cTo && cTo.k === 'all')}" data-to="all">Everyone${team ? ' <small>(both teams)</small>' : ''}</button>`;
+  let h = '';
   if (team && mine) h += `<button type="button" class="rc${on(cTo && cTo.k === 'team')}" data-to="team">My team <span class="tag ${mine}">${TEAMS[mine]}</span></button>`;
-  if (list.length) h += `<p class="chint" style="margin-top:10px">${team ? 'Or pick players on your team:' : 'Or pick players:'}</p>`
+  if (list.length) h += `<p class="chint" style="margin-top:10px">Or pick players on your team:</p>`
     + list.map(([p]) => `<button type="button" class="rc${on(cTo && cTo.k === 'some' && cTo.b.includes(p))}" data-p="${p}"><div class="num ${teamOf(p)}">${p}</div>${esc(nameIs(p))}</button>`).join('');
   else if (team) h += '<p class="chint" style="margin-top:10px">Nobody else is on your team.</p>';
+  else h += '<p class="chint">All on all has no teams, so the only message is \u201cI\u2019m genuinely hurt\u201d, which goes to everyone.</p>';
+  // everyone (both teams) is only for "genuinely hurt"
+  h += `<button type="button" class="rc${on(cTo && cTo.k === 'all')}" data-to="all" style="margin-top:10px">Everyone${team ? ' <small>(both teams): only for \u201cI\u2019m genuinely hurt\u201d</small>' : ' <small>(only \u201cI\u2019m genuinely hurt\u201d)</small>'}</button>`;
   if (!playing()) h = '<p class="chint">Messages can be sent while a game is on.</p>';
   $('rList').innerHTML = h;
   $('cNext').disabled = !cTo;
@@ -3021,7 +3031,7 @@ function showPick() {
     $('cSend').disabled = !(isHost() && isPaused());
     return;
   }
-  $('cWhat').textContent = k.text; $('cTo2').textContent = toLabel(cTo);
+  $('cWhat').textContent = k.text; $('cTo2').textContent = cKind === 'hurt' ? 'everyone' : toLabel(cTo);
   $('pickMap').style.cursor = k.pick ? 'crosshair' : '';
   initPick();
   if (pickMap) {
@@ -3041,18 +3051,20 @@ function pickNote() {
   const loc = gpsFresh() ? 'Your location goes with it.' : gpsErr === 'denied' ? 'Location is off, so it goes without your location.' : 'No GPS yet, so it goes without your location.';
   let t = loc;
   if (k.pick) t = !pickMap ? 'The map couldn\u2019t start on this phone, so this message can\u2019t be sent.'
-    : cPoint ? `Tap again to move the ${k.tag} point. ${loc}` : `Tap the map where you mean. Drag or pinch to look around. ${loc}`;
+    : cPoint ? `Tap again to move it. ${loc}` : `Tap the map where you mean. ${loc}`;
   $('cLoc').textContent = t;
   $('cSend').disabled = !!(k.pick && (!cPoint || !pickMap));
 }
 $('cSend').onclick = () => {
   const k = KINDS[cKind];
   const restart = cKind === 'restart';            // always to everyone, whoever was picked before
+  const toAll = restart || cKind === 'hurt';       // so is "genuinely hurt"; nothing else goes to everyone
+  if (!toAll && cTo && cTo.k === 'all') return;
   if (restart && !(isHost() && isPaused())) return;
   if (!k || (!cTo && !restart) || (k.pick && !cPoint)) return;
   if (!playing()) { $('cLoc').textContent = 'The game has ended, so this wasn\u2019t sent.'; return; }
   if (!client || !client.connected) { $('cLoc').textContent = 'Not connected at the moment, so this wasn\u2019t sent. Try again in a moment.'; return; }
-  const m = { t: 'msg', g: curGame, id: Math.random().toString(36).slice(2, 10), from: me.player, to: restart ? 'all' : cTo.k === 'some' ? cTo.b.slice() : cTo.k, k: cKind };
+  const m = { t: 'msg', g: curGame, id: Math.random().toString(36).slice(2, 10), from: me.player, to: toAll ? 'all' : cTo.k === 'some' ? cTo.b.slice() : cTo.k, k: cKind };
   if (gpsFresh()) { m.lat = r6(myPos.lat); m.lon = r6(myPos.lon); }
   if (k.pick) { m.tlat = r6(cPoint.lat); m.tlon = r6(cPoint.lon); }
   if (cKind === 'restart') { delete m.lat; delete m.lon; m.resume = paused.id; }
@@ -3061,7 +3073,7 @@ $('cSend').onclick = () => {
   if (cKind === 'restart') endPause(m.resume);
   addMsg(Object.assign({}, m, { at: Date.now(), mine: true, read: true }));
   beep([660, 880], 0.06); buzz(30);
-  $('cSent').textContent = restart ? '\u2713 Sent the restart message to everyone.' : `\u2713 Sent \u201c${k.text}\u201d to ${toLabel(cTo)}.`;
+  $('cSent').textContent = restart ? '\u2713 Sent the restart message to everyone.' : `\u2713 Sent \u201c${k.text}\u201d to ${toAll ? 'everyone' : toLabel(cTo)}.`;
   cKind = ''; cPoint = null; placeTgt(); chatStep(1);
 };
 
@@ -3075,6 +3087,7 @@ function onChatMsg(d) {
   if (k === 'restart') { if (from !== hostBand() || d.to !== 'all') return; endPause(txt(d.resume, 16)); }
   const to = d.to === 'all' || d.to === 'team' ? d.to : Array.isArray(d.to) ? d.to.slice(0, 40).map(x => int(x, 1, N)).filter(Boolean) : null;
   if (!to) return;
+  if (k !== 'hurt' && k !== 'restart' && (to === 'all' || setup.mode !== 'team' || !teamOf(from) || teamOf(from) !== teamOf(me.player))) return;   // only teammates message each other
   const forMe = to === 'all' || (to === 'team' ? setup.mode === 'team' && !!teamOf(from) && teamOf(from) === teamOf(me.player) : to.includes(me.player));
   if (!forMe) return;
   const ok = (a, b) => typeof a === 'number' && typeof b === 'number' && isFinite(a) && isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180;

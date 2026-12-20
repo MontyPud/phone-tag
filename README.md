@@ -35,7 +35,7 @@ Play at https://montypud.github.io/phone-tag/ once GitHub Pages is switched on f
 
 ## Messages (the Chat button)
 - During a game, Chat swaps the panel under the Fire button for two tabs: Compose and Read. It's greyed out in practice.
-- Compose: pick who it's for (Everyone, My team, or tick players: your team's players in team games, anyone in all on all), press Next, then pick a message:
+- Compose: pick who it's for (My team, or tick players on your team; Everyone is only for "I'm genuinely hurt"), press Next, then pick a message. You can only message your own team; the only message that goes to everyone is "I'm genuinely hurt", which always does. All on all has no teams, so there it's the only message.
   - Actually I'm genuinely hurt, pause game: then Send. Goes with your location.
   - Reinforce me!: then Send. Goes with your location.
   - Move here, Defend here, Attack here: a map opens (drag and pinch to look around); tap the place you mean, then Send. Goes with your location and the place.
@@ -44,7 +44,7 @@ Play at https://montypud.github.io/phone-tag/ once GitHub Pages is switched on f
 - Messages are scrambled like everything else. Every phone in the game receives every message and only shows the ones meant for it, so a determined player could dig the other team's messages out of their phone. Messages are kept in memory only and are cleared when the next game starts.
 
 ## Pausing when someone is hurt
-- Sending "Actually I'm genuinely hurt, pause game" pauses the game for everyone, whoever the message was sent to: every Fire button says PAUSED and nothing fires, reloads or scans, and shots already on their way don't count.
+- Sending "Actually I'm genuinely hurt, pause game" (which always goes to everyone) pauses the game for everyone: every Fire button says PAUSED and nothing fires, reloads or scans, and shots already on their way don't count.
 - Every phone shows GAME PAUSED over the camera view, naming who is hurt and saying that only the host can restart the game, by sending a restart message.
 - Only the host can restart. The host's notice has a "Send the restart message" button; the host can also go to Chat, Compose, pick anyone, Next, and pick "Restart the game" (only the host sees it, and only while paused). It always goes to everyone. When it arrives, guns work again and everyone sees "(host) restarted the game".
 - The host's phone also records the pause in the game set-up, so a phone that reloads or misses the message still pauses. If the host's phone is off line, the game stays paused until it's back.
