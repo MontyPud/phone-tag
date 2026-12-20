@@ -34,7 +34,8 @@ Play at https://montypud.github.io/phone-tag/ once GitHub Pages is switched on f
 - Every phone receives every position (it only shows the ones above), so a determined player could dig opponents' positions out of their phone.
 
 ## Messages (the Chat button)
-- During a game, Chat swaps the panel under the Fire button for two tabs: Compose and Read. It's greyed out in practice.
+- During a game, Chat swaps the panel under the Fire button for two tabs: Compose and Read.
+- In practice there are three pretend teammates on Red (Ava, Ben and Cal, on the first three band numbers that aren't yours) to message. Nothing is really sent: messages go in your own Read list and the feed. "Genuinely hurt" pauses your gun and you restart it as the host.
 - Compose: pick who it's for (My team, or tick players on your team; Everyone is only for "I'm genuinely hurt"), press Next, then pick a message. You can only message your own team; the only message that goes to everyone is "I'm genuinely hurt", which always does. All on all has no teams, so there it's the only message.
   - Actually I'm genuinely hurt, pause game: then Send. Goes with your location.
   - Reinforce me!: then Send. Goes with your location.

@@ -1481,7 +1481,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261220-2245';         // build stamp; version.json on the site holds the newest one
+const VERSION = '20261220-2310';         // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -1921,8 +1921,8 @@ function onPickup(p, code) {
 }
 // can I shoot right now?
 function fireState() {
+  if (isPaused()) return 'paused';           // in a game, or practising messages
   if (role !== 'online') return 'ok';
-  if (isPaused()) return 'paused';
   if (Date.now() < me.safeUntil) return 'safe';
   if (me.lives <= 0) return 'out';
   return 'ok';
@@ -2455,9 +2455,9 @@ function enterGame() {
   if (role === 'online') roster = new Map(roster);
   feed.length = 0; $('feed').replaceChildren();
   paused = null; $('pausefx').hidden = true;
-  clearMsgs(); $('tabChat').disabled = role !== 'online';     // messages are for games with other players
-  $('tabChat').title = role === 'online' ? 'Messages' : 'Messages work in games with other players';
-  if (tab === 'chat' && role !== 'online') showTab('feed');
+  clearMsgs(); $('tabChat').disabled = role !== 'online' && role !== 'solo';     // practice has 3 pretend teammates to message
+  $('tabChat').title = 'Messages';
+  if (tab === 'chat' && role !== 'online' && role !== 'solo') showTab('feed');
   verdict('', 'Ready', 'Put the crosshair on a band and fire.');
   shareMe(); if (!stream) startCam(); keepAwake(); updateFire(); renderScore();
   hideKeyboard(); lockOrient('landscape');
@@ -2896,12 +2896,20 @@ const MSG_MAX = 30;            // messages kept (in memory only, until the next 
 let msgs = [], cPane = 'write', cTo = null, cKind = '', cPoint = null;
 let pickMap = null, pickTgt = null, pickTimer = null;
 let paused = null;             // {id, by}: someone said they're genuinely hurt, and every gun is off until the host restarts
-const isPaused = () => playing() && !!paused;
+// practising: a pretend Red team of 3 other players to send messages to (nothing goes over the network)
+const practising = () => role === 'solo';
+const canChat = () => playing() || practising();
+const chatTeams = () => practising() || (playing() && setup.mode === 'team');
+const teamC = p => practising() ? 'A' : teamOf(p);
+const amHost = () => isHost() || practising();       // practising, you're the host: you restart after a pause
+const PRETEND = ['Ava', 'Ben', 'Cal'];
+function pretendMates() { const out = []; for (let p = 1; p <= N && out.length < PRETEND.length; p++) if (p !== me.player) out.push([p, PRETEND[out.length] + ' (pretend)']); return out; }
+const isPaused = () => canChat() && !!paused;
 const plabel = p => { const n = nameIs(p); return /^Player \d/.test(n) ? `player ${p}` : `player ${p} (${n})`; };
 const hostBand = () => { const r = setup && roster.get(setup.host); return r ? r.player : 0; };
 const pickMarks = new Map(), msgMaps = new Map(), msgLis = new Map();
 const unread = () => msgs.filter(m => !m.read).length;
-const nameIs = p => { const x = setup && setup.players.find(y => y[0] === p); return (x && x[1]) || nameOf(p) || 'Player ' + p; };
+const nameIs = p => { const x = practising() ? pretendMates().find(y => y[0] === p) : setup && setup.players.find(y => y[0] === p); return (x && x[1]) || nameOf(p) || 'Player ' + p; };
 const tgIcon = k => L.divIcon({ className: 'mkw', html: `<div class="tg ${k}"><b></b><span><i>${KINDS[k].tag}</i></span></div>`, iconSize: [64, 46], iconAnchor: [32, 14] });
 const metres = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 111320 * Math.cos(a.lat * Math.PI / 180));
 // a map box round these points, at least minM metres each way
@@ -2926,6 +2934,7 @@ function clearMsgs() {
 }
 // who I can pick one by one: my team's players (team vs team) or everyone else (all on all)
 function pickable() {
+  if (practising()) return pretendMates();
   if (!playing()) return [];
   if (setup.mode !== 'team') return [];          // all on all: no team, so nobody to message one by one
   const mine = teamOf(me.player);
@@ -2933,9 +2942,9 @@ function pickable() {
 }
 function toLabel(to) {
   if (!to) return '';
-  const team = playing() && setup.mode === 'team';
+  const team = chatTeams();
   if (to.k === 'all') return team ? 'everyone (both teams)' : 'everyone';
-  if (to.k === 'team') return `my team (${TEAMS[teamOf(me.player)] || 'team'})`;
+  if (to.k === 'team') return `my team (${TEAMS[teamC(me.player)] || 'team'})`;
   return to.b.map(p => `${p} ${nameIs(p)}`).join(', ');
 }
 // who a message in the Read list went to
@@ -2965,12 +2974,12 @@ function chatStep(n) {
   if (n === 2) {
     $('cTo1').textContent = toLabel(cTo);
     const all = !!cTo && cTo.k === 'all';    // to everyone: only "genuinely hurt" (and the host's restart)
-    document.querySelectorAll('#cStep2 .mty').forEach(b => { const k = b.dataset.k; b.hidden = k === 'restart' ? !(isHost() && isPaused()) : (all && k !== 'hurt'); });
+    document.querySelectorAll('#cStep2 .mty').forEach(b => { const k = b.dataset.k; b.hidden = k === 'restart' ? !(amHost() && isPaused()) : (all && k !== 'hurt'); });
   }
   if (n === 3) showPick();
 }
 function renderTo() {
-  const team = playing() && setup.mode === 'team', list = pickable(), mine = team ? teamOf(me.player) : '';
+  const team = chatTeams(), list = pickable(), mine = team ? teamC(me.player) : '';
   if (cTo && cTo.k === 'some') { cTo.b = cTo.b.filter(p => list.some(x => x[0] === p)); if (!cTo.b.length) cTo = null; }
   if (cTo && cTo.k === 'team' && !team) cTo = null;
   if (cTo && cTo.k === 'some' && !team) cTo = null;
@@ -2978,12 +2987,13 @@ function renderTo() {
   let h = '';
   if (team && mine) h += `<button type="button" class="rc${on(cTo && cTo.k === 'team')}" data-to="team">My team <span class="tag ${mine}">${TEAMS[mine]}</span></button>`;
   if (list.length) h += `<p class="chint" style="margin-top:10px">Or pick players on your team:</p>`
-    + list.map(([p]) => `<button type="button" class="rc${on(cTo && cTo.k === 'some' && cTo.b.includes(p))}" data-p="${p}"><div class="num ${teamOf(p)}">${p}</div>${esc(nameIs(p))}</button>`).join('');
+    + list.map(([p]) => `<button type="button" class="rc${on(cTo && cTo.k === 'some' && cTo.b.includes(p))}" data-p="${p}"><div class="num ${teamC(p)}">${p}</div>${esc(nameIs(p))}</button>`).join('');
   else if (team) h += '<p class="chint" style="margin-top:10px">Nobody else is on your team.</p>';
   else h += '<p class="chint">All on all has no teams, so the only message is \u201cI\u2019m genuinely hurt\u201d, which goes to everyone.</p>';
   // everyone (both teams) is only for "genuinely hurt"
   h += `<button type="button" class="rc${on(cTo && cTo.k === 'all')}" data-to="all" style="margin-top:10px">Everyone${team ? ' <small>(both teams): only for \u201cI\u2019m genuinely hurt\u201d</small>' : ' <small>(only \u201cI\u2019m genuinely hurt\u201d)</small>'}</button>`;
-  if (!playing()) h = '<p class="chint">Messages can be sent while a game is on.</p>';
+  if (!canChat()) h = '<p class="chint">Messages can be sent while a game is on.</p>';
+  else if (practising()) h = '<p class="chint">Practice: Ava, Ben and Cal are pretend teammates. Nothing is really sent.</p>' + h;
   $('rList').innerHTML = h;
   $('cNext').disabled = !cTo;
 }
@@ -3028,7 +3038,7 @@ function showPick() {
   if (cKind === 'restart') {          // goes to everyone, whoever was picked, and needs no map
     $('cWhat').textContent = 'Restart the game'; $('cTo2').textContent = 'everyone';
     $('cLoc').textContent = isPaused() ? 'Check everyone is OK first. As soon as this is sent, everyone\u2019s guns work again.' : 'The game isn\u2019t paused.';
-    $('cSend').disabled = !(isHost() && isPaused());
+    $('cSend').disabled = !(amHost() && isPaused());
     return;
   }
   $('cWhat').textContent = k.text; $('cTo2').textContent = cKind === 'hurt' ? 'everyone' : toLabel(cTo);
@@ -3060,15 +3070,16 @@ $('cSend').onclick = () => {
   const restart = cKind === 'restart';            // always to everyone, whoever was picked before
   const toAll = restart || cKind === 'hurt';       // so is "genuinely hurt"; nothing else goes to everyone
   if (!toAll && cTo && cTo.k === 'all') return;
-  if (restart && !(isHost() && isPaused())) return;
+  if (restart && !(amHost() && isPaused())) return;
   if (!k || (!cTo && !restart) || (k.pick && !cPoint)) return;
-  if (!playing()) { $('cLoc').textContent = 'The game has ended, so this wasn\u2019t sent.'; return; }
-  if (!client || !client.connected) { $('cLoc').textContent = 'Not connected at the moment, so this wasn\u2019t sent. Try again in a moment.'; return; }
+  if (!canChat()) { $('cLoc').textContent = 'The game has ended, so this wasn\u2019t sent.'; return; }
+  if (!practising() && (!client || !client.connected)) { $('cLoc').textContent = 'Not connected at the moment, so this wasn\u2019t sent. Try again in a moment.'; return; }
   const m = { t: 'msg', g: curGame, id: Math.random().toString(36).slice(2, 10), from: me.player, to: toAll ? 'all' : cTo.k === 'some' ? cTo.b.slice() : cTo.k, k: cKind };
   if (gpsFresh()) { m.lat = r6(myPos.lat); m.lon = r6(myPos.lon); }
   if (k.pick) { m.tlat = r6(cPoint.lat); m.tlon = r6(cPoint.lon); }
   if (cKind === 'restart') { delete m.lat; delete m.lon; m.resume = paused.id; }
   send(m);
+  if (practising()) addFeed(`Practice message, not really sent: \u201c${k.text}\u201d to ${toAll ? 'everyone' : toLabel(cTo)}`);
   if (cKind === 'hurt') startPause(m.id, me.player);
   if (cKind === 'restart') endPause(m.resume);
   addMsg(Object.assign({}, m, { at: Date.now(), mine: true, read: true }));
@@ -3119,7 +3130,7 @@ function msgLi(m) {
   li = document.createElement('li');
   if (m.k === 'hurt') li.classList.add('hurt');
   if (m.fresh) { li.classList.add('new'); delete m.fresh; }
-  const team = playing() && setup.mode === 'team' ? teamOf(m.from) : '';
+  const team = chatTeams() ? teamC(m.from) : '';
   const t = new Date(m.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const hasMap = m.lat !== undefined || m.tlat !== undefined;
   li.innerHTML = `<div class="mh"><div class="num ${team}">${m.from}</div><span>${m.mine ? 'You' : esc(nameIs(m.from))} <small>to ${esc(toText(m))}</small></span><time>${t}</time></div>`
@@ -3141,10 +3152,10 @@ function miniMap(m) {
   try {
     const mm = L.map(box, { zoomControl: false, dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, zoomSnap: 0, maxZoom: 21, fadeAnimation: false });
     mm.attributionControl.setPrefix(false); tiles().addTo(mm);
-    const team = playing() && setup.mode === 'team', mine = team ? teamOf(me.player) : 'Y', pts = [];
+    const team = chatTeams(), mine = team ? teamC(me.player) : 'Y', pts = [];
     if (m.lat !== undefined) {
       pts.push({ lat: m.lat, lon: m.lon });
-      L.marker([m.lat, m.lon], { icon: mkIcon(m.from, m.mine ? mine + ' me' : team ? teamOf(m.from) || 'foe' : 'foe'), interactive: false, keyboard: false, zIndexOffset: 500 }).addTo(mm);
+      L.marker([m.lat, m.lon], { icon: mkIcon(m.from, m.mine ? mine + ' me' : team ? teamC(m.from) || 'foe' : 'foe'), interactive: false, keyboard: false, zIndexOffset: 500 }).addTo(mm);
     }
     if (m.tlat !== undefined) {
       if (m.lat !== undefined) L.polyline([[m.lat, m.lon], [m.tlat, m.tlon]], { color: '#111', weight: 2, dashArray: '5 6', interactive: false }).addTo(mm);
@@ -3173,29 +3184,29 @@ function showToast(m) {
 // Every phone pauses as soon as it gets the message; the host also writes the pause into the game set-up, so a phone
 // that missed the message, or reloads, pauses too. The host's restart message (and set-up) carries the pause's id.
 function startPause(id, by) {
-  if (!playing() || (setup.resumed && setup.resumed === id)) return;
+  if (!canChat() || (setup && setup.resumed && setup.resumed === id)) return;
   if (isHost() && !(setup.pause && setup.pause.id === id)) { hostSet(Object.assign({}, setup, { pause: { id, by } })); return; }   // comes back here via afterSetup
   if (paused && paused.id === id) return;
   paused = { id, by };
   cancelReload(''); setLock(null);
-  addFeed(`Game paused: ${by === me.player ? 'you said you\u2019re' : plabel(by) + ' is'} genuinely hurt. Only the host can restart it.`);
+  addFeed(`Game paused: ${by === me.player ? 'you said you\u2019re' : plabel(by) + ' is'} genuinely hurt. ${practising() ? 'Practice: restart it with the restart message.' : 'Only the host can restart it.'}`);
   showPause(); updateFire();
   buzz([500, 150, 500, 150, 500]); beep([880, 660, 880, 660], 0.15, 'square');
 }
 function showPause() {
   if (!paused) { $('pausefx').hidden = true; return; }
-  const by = paused.by, hostName = setup && setup.hostName ? setup.hostName : 'the host';
+  const by = paused.by, hostName = !practising() && setup && setup.hostName ? setup.hostName : 'the host';
   $('pauseWhy').textContent = by === me.player ? 'You said you\u2019re genuinely hurt. Everyone\u2019s guns are off.' : `${cap(plabel(by))} is genuinely hurt. Everyone\u2019s guns are off.`;
-  $('pauseHow').textContent = isHost() ? 'You\u2019re the host. When everyone is OK, restart the game by sending a restart message.'
+  $('pauseHow').textContent = practising() ? 'Practice: you\u2019re the host, so restart the game by sending a restart message.' : isHost() ? 'You\u2019re the host. When everyone is OK, restart the game by sending a restart message.'
     : `Only the host${hostName !== 'the host' ? ', ' + hostName + ',' : ''} can restart the game, by sending a restart message.`;
-  $('pauseRestart').hidden = !isHost();
+  $('pauseRestart').hidden = !amHost();
   $('pausefx').hidden = false;
 }
 function endPause(id) {
   if (!paused || paused.id !== id) return;
   if (isHost() && setup.pause) { hostSet(Object.assign({}, setup, { pause: null, resumed: id })); return; }   // comes back here via afterSetup
   paused = null; $('pausefx').hidden = true; updateFire();
-  const host = isHost() ? 'You' : (setup && setup.hostName ? setup.hostName + ' (the host)' : 'The host');
+  const host = amHost() ? 'You' : (setup && setup.hostName ? setup.hostName + ' (the host)' : 'The host');
   addFeed(`${host} restarted the game. Guns are back on.`);
   const el = $('msgToast');
   el.className = 'msgtoast go';
@@ -3204,7 +3215,7 @@ function endPause(id) {
   buzz([100, 60, 300]); beep([523, 784, 1047], 0.1);
 }
 $('pauseRestart').onclick = () => {
-  if (!isHost() || !isPaused()) return;
+  if (!amHost() || !isPaused()) return;
   showTab('chat'); chatPane('write'); cKind = 'restart'; cPoint = null; chatStep(3);
 };
 function hideToast() { clearTimeout(showToast.t); $('msgToast').hidden = true; }
