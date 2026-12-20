@@ -107,6 +107,12 @@ html:has(#game:not([hidden])),body:has(#game:not([hidden])){overflow:hidden;over
 .msgtoast small{font-size:13px;color:var(--hv)}
 .msgtoast.hurt{background:#e3122d;border-color:#fff;font:700 24px/1.1 "Barlow Condensed",sans-serif;animation:hurtpulse .8s ease-in-out infinite alternate}
 .msgtoast.hurt small{color:#fff;font:600 14px Barlow,sans-serif}
+.mty.restart{border-color:#1f9d55;background:#12341f;color:#5ee08f}
+.msgtoast.go{border-color:#5ee08f;background:#14532d}.msgtoast.go small{color:#c9f7da}
+.pausefx{position:absolute;left:12px;right:12px;bottom:12px;z-index:4;display:grid;gap:4px;justify-items:center;padding:10px 14px 12px;border:3px solid #e3122d;border-radius:14px;background:rgb(0 0 0/.86);color:#fff;text-align:center;font:600 16px/1.25 Barlow,sans-serif}
+.pausefx b{font:700 34px/1 "Barlow Condensed",sans-serif;letter-spacing:1px;color:#ff5a6e}
+.pausefx button{margin-top:6px;min-height:46px;width:min(100%,340px)}
+.fire.paused{background:#4a4a4a;color:#ff8a8a;box-shadow:0 5px 0 #2a2a2a;font-size:24px}
 @keyframes hurtpulse{from{box-shadow:0 0 0 0 rgb(255 255 255/.7)}to{box-shadow:0 0 0 8px rgb(255 255 255/0)}}
 .view{position:relative;background:#000;width:100%;height:100%;min-height:0;overflow:hidden}
 .view video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -962,6 +968,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
     <div class="locktag" id="lockTag" aria-live="polite"></div>
     <div class="floorfx" id="floorfx" hidden role="alert">⬇ POINT AT THE FLOOR ⬇<span>Keep holding the button to reload</span></div>
     <div class="msgtoast" id="msgToast" hidden role="alert"></div>
+    <div class="pausefx" id="pausefx" hidden role="alert"><b>GAME PAUSED</b><span id="pauseWhy"></span><span id="pauseHow"></span><button id="pauseRestart" type="button" class="pri" hidden>Send the restart message</button></div>
   </div>
   <nav class="tabs" aria-label="Panels">
     <button id="tabChat" type="button" aria-pressed="false" disabled title="Messages work in games with other players"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Chat<span class="badge" id="msgBadge" hidden></span></button>
@@ -984,7 +991,8 @@ svg.leaflet-image-layer.leaflet-interactive path {
         </div>
         <div class="cstep" id="cStep2" hidden>
           <div class="cbody"><p class="chint">To <b id="cTo1"></b>. Pick a message:</p>
-            <button class="mty hurt" type="button" data-k="hurt">⚠ Actually I’m genuinely hurt, pause game<small>Sends where you are</small></button>
+            <button class="mty restart" type="button" data-k="restart" hidden>▶ Restart the game<small>Goes to everyone and turns everyone’s guns back on</small></button>
+            <button class="mty hurt" type="button" data-k="hurt">⚠ Actually I’m genuinely hurt, pause game<small>Sends where you are, and stops everyone’s guns until the host restarts</small></button>
             <button class="mty" type="button" data-k="reinf">Reinforce me!<small>Sends where you are</small></button>
             <button class="mty" type="button" data-k="move">Move here<small>Pick the place on the map next</small></button>
             <button class="mty" type="button" data-k="defend">Defend here<small>Pick the place on the map next</small></button>
@@ -1472,7 +1480,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261220-2145';         // build stamp; version.json on the site holds the newest one
+const VERSION = '20261220-2230';         // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -1616,7 +1624,7 @@ function handleMsg(topic, buf) {
     if (d.t === 'qr') { const p = int(d.player, 1, N); if (p && QR_CODES[d.code]) onPickup(p, d.code); return; }
     if (d.t === 'ff') { const a = int(d.shooter, 1, N), b = int(d.target, 1, N); if (a && b) addFeed(`${cap(label(a))} shot their teammate ${label(b)}!`); return; }
     const m = { t: d.t, g: txt(d.g, 16), shot: txt(d.shot, 16), shooter: int(d.shooter, 1, N), target: int(d.target, 1, N),
-      status: ['hit', 'safe', 'out', 'team', 'off'].includes(d.status) ? d.status : 'old', lives: int(d.lives, 0, 9) || 0 };
+      status: ['hit', 'safe', 'out', 'team', 'off', 'paused'].includes(d.status) ? d.status : 'old', lives: int(d.lives, 0, 9) || 0 };
     if (m.shooter && m.target && m.shot) onEvent(m);
   }
 }
@@ -1744,7 +1752,7 @@ async function connectGame(c, host, secret) {
   if (host) {
     const mode = MODES[store.get('mode', 'team')] ? store.get('mode', 'team') : 'team';
     setup = { host: myKey, hostName: me.name, state: 'lobby', mode, target: int(store.get('target-' + mode, DEFAULT_TARGET[mode]), 1, 99) || DEFAULT_TARGET[mode],
-      teams: {}, id: '', players: [], hits: [], winner: '', ended: 'win', v: VERSION };
+      teams: {}, id: '', players: [], hits: [], winner: '', ended: 'win', pause: null, resumed: '', v: VERSION };
   }
   const url = BROKERS[$('server').value] || BROKERS.emqx;
   lobbyError(''); $('lobNote').textContent = 'Connecting…';
@@ -1837,7 +1845,7 @@ function leaveGame() {
   if (isHost() && client && client.connected) pub(base + '/setup', '', { retain: true, qos: 1 });   // close the game
   try { sessionStorage.removeItem('pt-key-' + code); sessionStorage.removeItem('pt-gk-' + code); } catch (e) { }
   setup = null; tally = null; curGame = ''; shownResults = ''; hostGone = false;
-  stopGPS(); showTab('feed'); clearMsgs();
+  stopGPS(); showTab('feed'); clearMsgs(); paused = null; $('pausefx').hidden = true;
   $('room').hidden = true; $('results').hidden = true; $('friendfx').hidden = true; $('hitfx').hidden = true;
   clearInterval(beat); clearInterval(prune);
   if (client) { const cl = client; pub(base + '/player/' + myKey, '', { retain: true }, () => { try { cl.end(); } catch (e) { } }); setTimeout(() => { try { cl.end(true); } catch (e) { } }, 1500); }
@@ -1860,7 +1868,8 @@ function onEvent(m) {
     if (!playing() || m.g !== curGame) { send({ t: 'ack', g: m.g, shot: m.shot, shooter: m.shooter, target: m.target, status: 'off', lives: me.lives }); return; }
     const now = Date.now();
     let status = 'hit';
-    if (teamMate(m.shooter)) status = 'team';
+    if (isPaused()) status = 'paused';            // nobody's gun works while the game is paused
+    else if (teamMate(m.shooter)) status = 'team';
     else if (me.lives <= 0) status = 'out';
     else if (now < me.safeUntil) status = 'safe';
     if (status === 'hit') {
@@ -1879,7 +1888,7 @@ function onEvent(m) {
     hostCount(m);
     // everyone's feed
     if (m.status === 'team') addFeed(`${cap(label(m.shooter))} shot their teammate ${label(m.target)}!`);
-    else if (m.status !== 'off') addFeed(m.status === 'old' ? `${cap(label(m.shooter))} hit ${label(m.target)} (their phone needs updating)`
+    else if (m.status !== 'off' && m.status !== 'paused') addFeed(m.status === 'old' ? `${cap(label(m.shooter))} hit ${label(m.target)} (their phone needs updating)`
       : m.status === 'hit' ? `${cap(label(m.shooter))} hit ${label(m.target)}` + (m.lives > 0 ? ` (${m.lives} left)` : '. OUT!')
       : m.status === 'safe' ? `${cap(label(m.shooter))} hit ${label(m.target)}, who was still safe`
       : `${cap(label(m.shooter))} hit ${label(m.target)}, who is already out`);
@@ -1888,6 +1897,7 @@ function onEvent(m) {
     clearTimeout(p.timer); delete pending[m.shot];
     const a = $('ack');
     if (m.status === 'team') { friendly(m.target); return; }
+    if (m.status === 'paused') { verdict('miss', 'Game paused', 'That shot didn\u2019t count: the game is paused.'); return; }
     if (m.status === 'off') { verdict('miss', `${cap(label(m.target))} isn't in this game`, $('detail').textContent); return; }
     if (m.status === 'old') {
       verdict('miss', `Hit ${cap(label(m.target))}`, $('detail').textContent);
@@ -1911,6 +1921,7 @@ function onPickup(p, code) {
 // can I shoot right now?
 function fireState() {
   if (role !== 'online') return 'ok';
+  if (isPaused()) return 'paused';
   if (Date.now() < me.safeUntil) return 'safe';
   if (me.lives <= 0) return 'out';
   return 'ok';
@@ -1922,9 +1933,10 @@ function updateFire() {
   if (reloading) return;                     // the reload animation owns the button
   const empty = st === 'ok' && me.ammo <= 0 && !chartOn();
   b.classList.toggle('off', st !== 'ok' && !chartOn());
+  b.classList.toggle('paused', st === 'paused');
   b.classList.toggle('reload', empty);
-  b.disabled = st === 'safe' && !chartOn();
-  $('fireText').textContent = chartOn() ? 'TEST CHART' : st === 'safe' ? `SAFE ${Math.ceil((me.safeUntil - Date.now()) / 1000)}` : st === 'out' ? 'OUT · SCAN QR' : empty ? 'RELOAD' : 'FIRE';
+  b.disabled = (st === 'safe' || st === 'paused') && !chartOn();
+  $('fireText').textContent = chartOn() ? 'TEST CHART' : st === 'paused' ? 'PAUSED' : st === 'safe' ? `SAFE ${Math.ceil((me.safeUntil - Date.now()) / 1000)}` : st === 'out' ? 'OUT · SCAN QR' : empty ? 'RELOAD' : 'FIRE';
 }
 function renderAmmo() {
   const a = $('ammo'), n = Math.max(0, me.ammo), key = n + '/' + gun.ammo;
@@ -2004,7 +2016,7 @@ function press() {
   unlockAudio();
   if (chartOn()) return fire();
   const st = fireState();
-  if (st === 'safe') return;
+  if (st === 'safe' || st === 'paused') return;
   const floor = atFloor();
   if (st === 'ok' && me.ammo <= 0) {         // empty: a dry click (a QR code still works), then holding reloads
     if (floor === false) fire();
@@ -2199,7 +2211,7 @@ function gapWait() {         // after each shot the button fills from the left, 
   step();
 }
 async function fire() {
-  if ($('game').hidden || fireState() === 'safe') return;
+  if ($('game').hidden || fireState() === 'safe' || fireState() === 'paused') return;
   if (chartOn()) { if (!busy) chartShot(); return; }
   const now = performance.now();
   if (now - lastShot < gun.fireGap) return;           // too soon after the last press
@@ -2441,6 +2453,7 @@ function enterGame() {
   $('gcode').textContent = role === 'solo' ? 'Practice' : (setup && MODES[setup.mode]) || 'Online game';
   if (role === 'online') roster = new Map(roster);
   feed.length = 0; $('feed').replaceChildren();
+  paused = null; $('pausefx').hidden = true;
   clearMsgs(); $('tabChat').disabled = role !== 'online';     // messages are for games with other players
   $('tabChat').title = role === 'online' ? 'Messages' : 'Messages work in games with other players';
   if (tab === 'chat' && role !== 'online') showTab('feed');
@@ -2458,7 +2471,8 @@ function cleanSetup(d) {
   if (!d || typeof d !== 'object') return null;
   const st = { host: txt(d.host, 40), hostName: txt(d.hostName, 20), state: ['lobby', 'playing', 'over'].includes(d.state) ? d.state : 'lobby',
     mode: MODES[d.mode] ? d.mode : 'team', target: int(d.target, 1, 99) || 10, teams: {}, id: txt(d.id, 16),
-    players: [], hits: [], winner: '', ended: d.ended === 'host' ? 'host' : 'win', v: txt(d.v, 20) };
+    players: [], hits: [], winner: '', ended: d.ended === 'host' ? 'host' : 'win', pause: null, resumed: txt(d.resumed, 16), v: txt(d.v, 20) };
+  if (d.pause && typeof d.pause === 'object') { const id = txt(d.pause.id, 16), by = int(d.pause.by, 1, N); if (id && by) st.pause = { id, by }; }
   if (d.teams && typeof d.teams === 'object') for (const k in d.teams) { const p = int(Number(k), 1, N); if (p && TEAMS[d.teams[k]]) st.teams[p] = d.teams[k]; }
   if (Array.isArray(d.players)) d.players.slice(0, 40).forEach(x => { const p = Array.isArray(x) && int(x[0], 1, N); if (p && !st.players.some(y => y[0] === p)) st.players.push([p, txt(x[1], 20)]); });
   if (Array.isArray(d.hits)) d.hits.slice(0, N * N).forEach(x => { if (!Array.isArray(x)) return; const a = int(x[0], 1, N), b = int(x[1], 1, N), n = int(x[2], 1, 1e4); if (a && b && n) st.hits.push([a, b, n]); });
@@ -2480,6 +2494,10 @@ function afterSetup() {
   if (st.state === 'playing' && st.id !== curGame && st.players.some(x => x[0] === me.player) && role === 'online') startMatch();
   else if (st.state === 'over' && st.id && st.id === curGame && shownResults !== st.id) showResults();
   else if (st.state === 'lobby' && !$('game').hidden) showRoom();
+  if (playing()) {                 // the host's set-up says whether the game is paused (it also covers phones that missed a message)
+    if (st.pause && (!paused || paused.id !== st.pause.id)) startPause(st.pause.id, st.pause.by);
+    else if (!st.pause && paused && st.resumed === paused.id) endPause(paused.id);
+  }
   if (!$('room').hidden) renderRoom();
   renderScore();
 }
@@ -2609,7 +2627,7 @@ $('start').onclick = () => {
   const players = [...roster.values()].map(r => [r.player, r.name]).sort((a, b) => a[0] - b[0]);
   const id = Math.random().toString(36).slice(2, 10);
   tally = { id, seen: new Set(), hits: new Map() };
-  hostSet(Object.assign({}, setup, { state: 'playing', id, players, hits: [], winner: '', ended: 'win', hostName: me.name, v: VERSION }));
+  hostSet(Object.assign({}, setup, { state: 'playing', id, players, hits: [], winner: '', ended: 'win', pause: null, resumed: '', hostName: me.name, v: VERSION }));
 };
 
 // ---------- scores ----------
@@ -2871,10 +2889,15 @@ const KINDS = {
   move:   { text: 'Move here', pick: true, tag: 'MOVE' },
   defend: { text: 'Defend here', pick: true, tag: 'DEFEND' },
   attack: { text: 'Attack here', pick: true, tag: 'ATTACK' },
+  restart: { text: 'Game restarted: guns are back on', host: true },   // only the host can send it, to everyone, while paused
 };
 const MSG_MAX = 30;            // messages kept (in memory only, until the next game)
 let msgs = [], cPane = 'write', cTo = null, cKind = '', cPoint = null;
 let pickMap = null, pickTgt = null, pickTimer = null;
+let paused = null;             // {id, by}: someone said they're genuinely hurt, and every gun is off until the host restarts
+const isPaused = () => playing() && !!paused;
+const plabel = p => { const n = nameIs(p); return /^Player \d/.test(n) ? `player ${p}` : `player ${p} (${n})`; };
+const hostBand = () => { const r = setup && roster.get(setup.host); return r ? r.player : 0; };
 const pickMarks = new Map(), msgMaps = new Map(), msgLis = new Map();
 const unread = () => msgs.filter(m => !m.read).length;
 const nameIs = p => { const x = setup && setup.players.find(y => y[0] === p); return (x && x[1]) || nameOf(p) || 'Player ' + p; };
@@ -2937,7 +2960,7 @@ function chatStep(n) {
   [1, 2, 3].forEach(i => { $('cStep' + i).hidden = i !== n; });
   clearInterval(pickTimer);
   if (n === 1) renderTo();
-  if (n === 2) $('cTo1').textContent = toLabel(cTo);
+  if (n === 2) { $('cTo1').textContent = toLabel(cTo); document.querySelector('#cStep2 .mty.restart').hidden = !(isHost() && isPaused()); }
   if (n === 3) showPick();
 }
 function renderTo() {
@@ -2991,6 +3014,13 @@ function placeTgt() {
 // the map opens on you and your team (as the Map button shows them); drag and pinch to look further
 function showPick() {
   const k = KINDS[cKind]; if (!k) { chatStep(2); return; }
+  $('pickMap').hidden = cKind === 'restart';
+  if (cKind === 'restart') {          // goes to everyone, whoever was picked, and needs no map
+    $('cWhat').textContent = 'Restart the game'; $('cTo2').textContent = 'everyone';
+    $('cLoc').textContent = isPaused() ? 'Check everyone is OK first. As soon as this is sent, everyone\u2019s guns work again.' : 'The game isn\u2019t paused.';
+    $('cSend').disabled = !(isHost() && isPaused());
+    return;
+  }
   $('cWhat').textContent = k.text; $('cTo2').textContent = toLabel(cTo);
   $('pickMap').style.cursor = k.pick ? 'crosshair' : '';
   initPick();
@@ -3007,7 +3037,7 @@ function showPick() {
   pickNote();
 }
 function pickNote() {
-  const k = KINDS[cKind]; if (!k) return;
+  const k = KINDS[cKind]; if (!k || cKind === 'restart') return;
   const loc = gpsFresh() ? 'Your location goes with it.' : gpsErr === 'denied' ? 'Location is off, so it goes without your location.' : 'No GPS yet, so it goes without your location.';
   let t = loc;
   if (k.pick) t = !pickMap ? 'The map couldn\u2019t start on this phone, so this message can\u2019t be sent.'
@@ -3017,16 +3047,21 @@ function pickNote() {
 }
 $('cSend').onclick = () => {
   const k = KINDS[cKind];
-  if (!k || !cTo || (k.pick && !cPoint)) return;
+  const restart = cKind === 'restart';            // always to everyone, whoever was picked before
+  if (restart && !(isHost() && isPaused())) return;
+  if (!k || (!cTo && !restart) || (k.pick && !cPoint)) return;
   if (!playing()) { $('cLoc').textContent = 'The game has ended, so this wasn\u2019t sent.'; return; }
   if (!client || !client.connected) { $('cLoc').textContent = 'Not connected at the moment, so this wasn\u2019t sent. Try again in a moment.'; return; }
-  const m = { t: 'msg', g: curGame, id: Math.random().toString(36).slice(2, 10), from: me.player, to: cTo.k === 'some' ? cTo.b.slice() : cTo.k, k: cKind };
+  const m = { t: 'msg', g: curGame, id: Math.random().toString(36).slice(2, 10), from: me.player, to: restart ? 'all' : cTo.k === 'some' ? cTo.b.slice() : cTo.k, k: cKind };
   if (gpsFresh()) { m.lat = r6(myPos.lat); m.lon = r6(myPos.lon); }
   if (k.pick) { m.tlat = r6(cPoint.lat); m.tlon = r6(cPoint.lon); }
+  if (cKind === 'restart') { delete m.lat; delete m.lon; m.resume = paused.id; }
   send(m);
+  if (cKind === 'hurt') startPause(m.id, me.player);
+  if (cKind === 'restart') endPause(m.resume);
   addMsg(Object.assign({}, m, { at: Date.now(), mine: true, read: true }));
   beep([660, 880], 0.06); buzz(30);
-  $('cSent').textContent = `\u2713 Sent \u201c${k.text}\u201d to ${toLabel(cTo)}.`;
+  $('cSent').textContent = restart ? '\u2713 Sent the restart message to everyone.' : `\u2713 Sent \u201c${k.text}\u201d to ${toLabel(cTo)}.`;
   cKind = ''; cPoint = null; placeTgt(); chatStep(1);
 };
 
@@ -3035,6 +3070,9 @@ function onChatMsg(d) {
   if (!playing() || txt(d.g, 16) !== curGame) return;
   const from = int(d.from, 1, N), k = KINDS[d.k] ? d.k : '', id = txt(d.id, 16);
   if (!from || !k || !id || from === me.player || msgs.some(m => m.id === id)) return;
+  // "genuinely hurt" stops every gun in the game, whoever the message itself was for
+  if (k === 'hurt') startPause(id, from);
+  if (k === 'restart') { if (from !== hostBand() || d.to !== 'all') return; endPause(txt(d.resume, 16)); }
   const to = d.to === 'all' || d.to === 'team' ? d.to : Array.isArray(d.to) ? d.to.slice(0, 40).map(x => int(x, 1, N)).filter(Boolean) : null;
   if (!to) return;
   const forMe = to === 'all' || (to === 'team' ? setup.mode === 'team' && !!teamOf(from) && teamOf(from) === teamOf(me.player) : to.includes(me.player));
@@ -3047,9 +3085,8 @@ function onChatMsg(d) {
   if (reading) m.read = true;
   addMsg(m);
   if (reading) { const li = msgLis.get(id); if (li) li.classList.add('new'); }
-  else showToast(m);
-  if (k === 'hurt') { buzz([500, 150, 500, 150, 500]); beep([880, 660, 880, 660], 0.15, 'square'); }
-  else { buzz([80, 60, 80]); beep([1047, 1319], 0.07, 'triangle'); }
+  else if (k !== 'restart') showToast(m);          // the restart has its own banner (endPause)
+  if (k !== 'hurt' && k !== 'restart') { buzz([80, 60, 80]); beep([1047, 1319], 0.07, 'triangle'); }   // the pause and restart make their own sounds
 }
 const readingNow = () => !$('game').hidden && tab === 'chat' && cPane === 'read' && !document.hidden;
 function addMsg(m) {
@@ -3074,7 +3111,7 @@ function msgLi(m) {
   const hasMap = m.lat !== undefined || m.tlat !== undefined;
   li.innerHTML = `<div class="mh"><div class="num ${team}">${m.from}</div><span>${m.mine ? 'You' : esc(nameIs(m.from))} <small>to ${esc(toText(m))}</small></span><time>${t}</time></div>`
     + `<div class="mt">${esc(KINDS[m.k].text)}</div>` + (hasMap ? '<div class="mmap" aria-label="Map of this message"></div>' : '')
-    + (m.lat === undefined ? `<p class="chint" style="margin:6px 0 0">${m.mine ? 'Sent' : 'They sent it'} without a location (no GPS).</p>` : '');
+    + (m.lat === undefined && m.k !== 'restart' ? `<p class="chint" style="margin:6px 0 0">${m.mine ? 'Sent' : 'They sent it'} without a location (no GPS).</p>` : '');
   msgLis.set(m.id, li);
   return li;
 }
@@ -3112,18 +3149,56 @@ function miniMap(m) {
 // a message arriving while you're not reading: a banner over the camera view. "Genuinely hurt" stays until tapped.
 function showToast(m) {
   const el = $('msgToast'), hurt = m.k === 'hurt';
-  if (!hurt && !el.hidden && el.classList.contains('hurt')) return;   // don't cover someone who's hurt
+  if (!hurt && !el.hidden && el.classList.contains('hurt') && isPaused()) return;   // don't cover someone who's hurt
   el.className = 'msgtoast' + (hurt ? ' hurt' : '');
   el.innerHTML = `<span>${hurt ? '\u26a0 ' : ''}${m.from} ${esc(nameIs(m.from))}: ${esc(KINDS[m.k].text)}</span><small>${hurt ? 'Tap to see where they are' : 'Tap to read'}</small>`;
   el.hidden = false;
   clearTimeout(showToast.t);
   if (!hurt) showToast.t = setTimeout(hideToast, 5000);
 }
+// ---------- pausing: "genuinely hurt" stops every gun; only the host's restart message turns them back on ----------
+// Every phone pauses as soon as it gets the message; the host also writes the pause into the game set-up, so a phone
+// that missed the message, or reloads, pauses too. The host's restart message (and set-up) carries the pause's id.
+function startPause(id, by) {
+  if (!playing() || (setup.resumed && setup.resumed === id)) return;
+  if (isHost() && !(setup.pause && setup.pause.id === id)) { hostSet(Object.assign({}, setup, { pause: { id, by } })); return; }   // comes back here via afterSetup
+  if (paused && paused.id === id) return;
+  paused = { id, by };
+  cancelReload(''); setLock(null);
+  addFeed(`Game paused: ${by === me.player ? 'you said you\u2019re' : plabel(by) + ' is'} genuinely hurt. Only the host can restart it.`);
+  showPause(); updateFire();
+  buzz([500, 150, 500, 150, 500]); beep([880, 660, 880, 660], 0.15, 'square');
+}
+function showPause() {
+  if (!paused) { $('pausefx').hidden = true; return; }
+  const by = paused.by, hostName = setup && setup.hostName ? setup.hostName : 'the host';
+  $('pauseWhy').textContent = by === me.player ? 'You said you\u2019re genuinely hurt. Everyone\u2019s guns are off.' : `${cap(plabel(by))} is genuinely hurt. Everyone\u2019s guns are off.`;
+  $('pauseHow').textContent = isHost() ? 'You\u2019re the host. When everyone is OK, restart the game by sending a restart message.'
+    : `Only the host${hostName !== 'the host' ? ', ' + hostName + ',' : ''} can restart the game, by sending a restart message.`;
+  $('pauseRestart').hidden = !isHost();
+  $('pausefx').hidden = false;
+}
+function endPause(id) {
+  if (!paused || paused.id !== id) return;
+  if (isHost() && setup.pause) { hostSet(Object.assign({}, setup, { pause: null, resumed: id })); return; }   // comes back here via afterSetup
+  paused = null; $('pausefx').hidden = true; updateFire();
+  const host = isHost() ? 'You' : (setup && setup.hostName ? setup.hostName + ' (the host)' : 'The host');
+  addFeed(`${host} restarted the game. Guns are back on.`);
+  const el = $('msgToast');
+  el.className = 'msgtoast go';
+  el.innerHTML = `<span>\u25b6 ${esc(host)} restarted the game</span><small>Guns are back on</small>`;
+  el.hidden = false; clearTimeout(showToast.t); showToast.t = setTimeout(hideToast, 5000);
+  buzz([100, 60, 300]); beep([523, 784, 1047], 0.1);
+}
+$('pauseRestart').onclick = () => {
+  if (!isHost() || !isPaused()) return;
+  showTab('chat'); chatPane('write'); cKind = 'restart'; cPoint = null; chatStep(3);
+};
 function hideToast() { clearTimeout(showToast.t); $('msgToast').hidden = true; }
 $('msgToast').addEventListener('click', () => { hideToast(); showTab('chat'); chatPane('read'); });
 
 $('backRoom').onclick = () => {
-  if (isHost() && setup && setup.state !== 'playing') hostSet(Object.assign({}, setup, { state: 'lobby', id: '', players: [], hits: [], winner: '', ended: 'win' }));
+  if (isHost() && setup && setup.state !== 'playing') hostSet(Object.assign({}, setup, { state: 'lobby', id: '', players: [], hits: [], winner: '', ended: 'win', pause: null, resumed: '' }));
   showRoom();
 };
 }

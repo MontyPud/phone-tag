@@ -41,7 +41,13 @@ Play at https://montypud.github.io/phone-tag/ once GitHub Pages is switched on f
   - Move here, Defend here, Attack here: a map opens (drag and pinch to look around); tap the place you mean, then Send. Goes with your location and the place.
 - A red dot on the Chat button counts unread messages. A banner on the camera view shows each new one for 5 seconds; "genuinely hurt" stays up in red until tapped. Tapping a banner opens Read.
 - Read lists the game's messages, newest first, each with a small map: the sender's number where they were, the place they picked (if any, joined by a dashed line), and you. Your own sent messages are there too. Opening Read marks everything read; new ones carry a NEW tag.
-- Messages are scrambled like everything else. Every phone in the game receives every message and only shows the ones meant for it, so a determined player could dig the other team's messages out of their phone. Messages are kept in memory only and are cleared when the next game starts. "Genuinely hurt" is a message only: it doesn't stop the game by itself.
+- Messages are scrambled like everything else. Every phone in the game receives every message and only shows the ones meant for it, so a determined player could dig the other team's messages out of their phone. Messages are kept in memory only and are cleared when the next game starts.
+
+## Pausing when someone is hurt
+- Sending "Actually I'm genuinely hurt, pause game" pauses the game for everyone, whoever the message was sent to: every Fire button says PAUSED and nothing fires, reloads or scans, and shots already on their way don't count.
+- Every phone shows GAME PAUSED over the camera view, naming who is hurt and saying that only the host can restart the game, by sending a restart message.
+- Only the host can restart. The host's notice has a "Send the restart message" button; the host can also go to Chat, Compose, pick anyone, Next, and pick "Restart the game" (only the host sees it, and only while paused). It always goes to everyone. When it arrives, guns work again and everyone sees "(host) restarted the game".
+- The host's phone also records the pause in the game set-up, so a phone that reloads or misses the message still pauses. If the host's phone is off line, the game stays paused until it's back.
 
 ## Game rules so far
 - Lobby: after starting or joining a game, everyone waits in the lobby, which lists each player's band number and name. Whoever pressed "Start a new game" is the host.
