@@ -96,6 +96,9 @@ html:has(#game:not([hidden])),body:has(#game:not([hidden])){overflow:hidden;over
 .mh time{margin-left:auto;color:var(--mute);font-variant-numeric:tabular-nums}
 .mt{font:700 22px/1.1 "Barlow Condensed",sans-serif;margin:6px 0}
 .msgs li.hurt .mt{color:#ff5a6e}
+.msgs li.cancelled .mt{text-decoration:line-through;opacity:.55}
+.msgs li.cancelled .mmap{opacity:.45}
+.mcancel{width:100%;min-height:36px;margin:0 0 6px;border:2px solid var(--line);border-radius:10px;background:transparent;color:var(--mute);font:600 14px Barlow,sans-serif}
 .msgs li.new .mt::after{content:"NEW";margin-left:8px;padding:1px 6px;border-radius:6px;background:var(--hv);color:#111;font-size:13px;vertical-align:3px}
 .mmap{height:150px;border-radius:10px;overflow:hidden;background:#e5e3df}
 .tg{display:grid;justify-items:center;gap:1px;pointer-events:none}
@@ -1491,7 +1494,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261220-2340';         // build stamp; version.json on the site holds the newest one
+const VERSION = '20261221-0005';         // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -1625,9 +1628,10 @@ function handleMsg(topic, buf) {
   }
   if (topic === base + '/ev') {
     let d; try { d = JSON.parse(str); } catch (e) { return; }
-    if (!d || !['hit', 'ack', 'qr', 'ff', 'pos', 'sp', 'msg', 'mr'].includes(d.t)) return;
+    if (!d || !['hit', 'ack', 'qr', 'ff', 'pos', 'sp', 'msg', 'mr', 'mc'].includes(d.t)) return;
     if (d.t === 'msg') { onChatMsg(d); return; }
     if (d.t === 'mr') { onReceipt(d); return; }
+    if (d.t === 'mc') { onCancel(d); return; }
     if (d.t === 'pos' || d.t === 'sp') {
       const p = int(d.p, 1, N), lat = Number(d.lat), lon = Number(d.lon);
       if (p && isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) onPos(p, lat, lon, d.t === 'sp', txt(d.g, 16), d.l === undefined ? null : int(d.l, 0, 9));
@@ -2872,7 +2876,7 @@ function mapNote(pts) {
   else if (!playing()) t = 'You, on the map. In a game, your team shows here too.';
   else if (setup.mode === 'team') { const mine = teamOf(me.player), other = mine === 'A' ? 'B' : 'A'; t = `You and your team (${TEAMS[mine] || 'your team'}). ${TEAMS[other]} players show for 10 s when they fire.`; }
   else t = 'You (yellow). Other players show for 10 s when they fire.';
-  const na = ackedPoints().length; if (na) t += ` ${na === 1 ? 'The message you acknowledged shows' : 'Messages you acknowledged show'} too.`;
+  if (ackedPoints().length) t += ' Acknowledged messages show too.';
   const acc = gpsFresh() ? ` GPS \u00b1${Math.round(myPos.acc)} m.` : '';
   $('mapNote').textContent = t + acc;
 }
@@ -2924,7 +2928,7 @@ const hostBand = () => { const r = setup && roster.get(setup.host); return r ? r
 const pickMarks = new Map(), msgMaps = new Map(), msgLis = new Map();
 const unread = () => msgs.filter(m => !m.read).length;
 const nameIs = p => { const x = practising() ? pretendMates().find(y => y[0] === p) : setup && setup.players.find(y => y[0] === p); return (x && x[1]) || nameOf(p) || 'Player ' + p; };
-const tgIcon = (k, from) => L.divIcon({ className: 'mkw', html: `<div class="tg ${k}"><b></b><span><i>${KINDS[k].tag}${from ? ' \u00b7 ' + from : ''}</i></span></div>`, iconSize: [100, 46], iconAnchor: [50, 14] });
+const tgIcon = (k, from) => L.divIcon({ className: 'mkw', html: `<div class="tg ${k}"><b></b><span><i>${KINDS[k].tag}${from ? ' \u00b7 ' + esc(from) : ''}</i></span></div>`, iconSize: [120, 46], iconAnchor: [60, 14] });
 const metres = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 111320 * Math.cos(a.lat * Math.PI / 180));
 // a map box round these points, at least minM metres each way
 function boxOf(pts, minM) {
@@ -3134,7 +3138,11 @@ function onChatMsg(d) {
 const readingNow = () => !$('game').hidden && tab === 'chat' && cPane === 'read' && !document.hidden;
 function addMsg(m) {
   msgs.unshift(m);
-  while (msgs.length > MSG_MAX) { const x = msgs.pop(); const mm = msgMaps.get(x.id); if (mm) mm.remove(); msgMaps.delete(x.id); msgLis.delete(x.id); }
+  while (msgs.length > MSG_MAX) {           // drop the oldest, but never one that's on a map
+    let i = msgs.length - 1; while (i >= 0 && onMap(msgs[i])) i--;
+    if (i < 0) break;
+    const x = msgs.splice(i, 1)[0], mm = msgMaps.get(x.id); if (mm) mm.remove(); msgMaps.delete(x.id); msgLis.delete(x.id);
+  }
   msgBadge();
   if (readingNow()) renderMsgs();
 }
@@ -3155,7 +3163,8 @@ function msgLi(m) {
   li.innerHTML = `<div class="mh"><div class="num ${team}">${m.from}</div><span>${m.mine ? 'You' : esc(nameIs(m.from))} <small>to ${esc(toText(m))}</small></span><time>${t}</time></div>`
     + `<div class="mt">${esc(KINDS[m.k].text)}</div>`
     + (!m.mine && m.k !== 'restart' ? `<div class="mack"><button type="button" data-a="a">Acknowledge</button><button type="button" data-a="x">Decline</button></div><p class="chint ackn" style="margin:-2px 0 6px"></p>` : '')
-    + (m.mine && m.rcpt ? `<div class="mst">${statusHtml(m)}</div>` : '')
+    + (m.mine && m.rcpt ? `<div class="mst">${statusHtml(m)}</div><button type="button" class="mcancel">Cancel this message</button>` : '')
+    + (m.k !== 'restart' ? '<p class="chint mcn" style="margin:-2px 0 6px" hidden></p>' : '')
     + (hasMap ? '<div class="mmap" aria-label="Map of this message"></div>' : '')
     + (m.lat === undefined && m.k !== 'restart' ? `<p class="chint" style="margin:6px 0 0">${m.mine ? 'Sent' : 'They sent it'} without a location (no GPS).</p>` : '');
   li.dataset.id = m.id;
@@ -3169,7 +3178,10 @@ function msgLi(m) {
 const ackLayers = new Map();   // message id -> its layers on the main map
 const ST = { w: 'Not delivered yet', d: 'Delivered', a: '\u2713 Acknowledged', x: '\u2717 Declined' };
 const msgPoint = m => m.tlat !== undefined ? { lat: m.tlat, lon: m.tlon } : m.lat !== undefined ? { lat: m.lat, lon: m.lon } : null;
-const ackedPoints = () => msgs.filter(m => !m.mine && m.ack === 'a').map(msgPoint).filter(Boolean);
+// on my map: messages I acknowledged, and my own messages that someone has acknowledged; until declined or cancelled
+const acksOf = m => m.rcpt ? [...m.rcpt.values()].filter(s => s === 'a').length : 0;
+const onMap = m => !m.cancelled && !!msgPoint(m) && (m.mine ? acksOf(m) > 0 : m.ack === 'a');
+const ackedPoints = () => msgs.filter(onMap).map(msgPoint);
 function statusHtml(m) {
   const rows = [...m.rcpt].sort((a, b) => a[0] - b[0]), n = s => rows.filter(r => r[1] === s).length;
   const sum = [n('a') + ' acknowledged', n('x') + ' declined', n('d') + ' delivered'].concat(n('w') ? [n('w') + ' not delivered yet'] : []).join(' \u00b7 ');
@@ -3177,12 +3189,18 @@ function statusHtml(m) {
 }
 function paintStatus(m) { const li = msgLis.get(m.id), el = li && li.querySelector('.mst'); if (el) el.innerHTML = statusHtml(m); }
 function paintAck(m, li) {
-  const box = li && li.querySelector('.mack'); if (!box) return;
+  if (!li) return;
+  li.classList.toggle('cancelled', !!m.cancelled);
+  const cn = li.querySelector('.mcn'), cb = li.querySelector('.mcancel');
+  if (cn) { cn.hidden = !m.cancelled; cn.textContent = m.mine ? 'You cancelled this message: it\u2019s off everyone\u2019s map.' : `${nameIs(m.from)} cancelled this message.`; }
+  if (cb) cb.hidden = !!m.cancelled;
+  const box = li.querySelector('.mack'); if (!box) return;
+  box.hidden = !!m.cancelled; li.querySelector('.ackn').hidden = !!m.cancelled;
   box.querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.a === m.ack); b.setAttribute('aria-pressed', b.dataset.a === m.ack); });
   li.querySelector('.ackn').textContent = m.ack === 'a' ? (msgPoint(m) ? 'Acknowledged: it shows on your Map view.' : 'Acknowledged.') : m.ack === 'x' ? 'Declined: it isn\u2019t on your map.' : '';
 }
 function answer(id, a) {
-  const m = msgs.find(x => x.id === id && !x.mine); if (!m || m.ack === a) return;
+  const m = msgs.find(x => x.id === id && !x.mine); if (!m || m.ack === a || m.cancelled) return;
   m.ack = a; paintAck(m, msgLis.get(id));
   send({ t: 'mr', g: curGame, id, p: me.player, s: a });
   buzz(25);
@@ -3191,13 +3209,42 @@ function answer(id, a) {
 $('msgList').addEventListener('click', e => {
   const b = e.target.closest('.mack button'), li = b && b.closest('li');
   if (li) answer(li.dataset.id, b.dataset.a);
+  const c = e.target.closest('.mcancel'), cl = c && c.closest('li');
+  if (cl) cancelMine(cl.dataset.id);
 });
+// the sender cancels their own message: it comes off everyone's map
+function cancelMine(id) {
+  const m = msgs.find(x => x.id === id && x.mine); if (!m || m.cancelled) return;
+  if (!confirm(`Cancel \u201c${KINDS[m.k].text}\u201d? It comes off everyone\u2019s map.`)) return;
+  m.cancelled = true; paintAck(m, msgLis.get(id));
+  send({ t: 'mc', g: curGame, id, from: me.player });
+  if (tab === 'map') { fitBox = null; drawMap(); }
+}
+function onCancel(d) {
+  if (!playing() || txt(d.g, 16) !== curGame) return;
+  const id = txt(d.id, 16), from = int(d.from, 1, N);
+  const m = msgs.find(x => !x.mine && x.id === id && x.from === from);
+  if (!m || m.cancelled) return;
+  const wasOn = onMap(m);
+  m.cancelled = true; paintAck(m, msgLis.get(id));
+  if (wasOn) {                    // it was on my map: say why it went
+    const el = $('msgToast');
+    if (el.hidden || !el.classList.contains('hurt')) {
+      el.className = 'msgtoast';
+      el.innerHTML = `<span>${m.from} ${esc(nameIs(m.from))} cancelled \u201c${esc(KINDS[m.k].text)}\u201d</span><small>It\u2019s off your map</small>`;
+      el.hidden = false; clearTimeout(showToast.t); showToast.t = setTimeout(hideToast, 5000);
+    }
+    buzz([60, 40, 60]);
+  }
+  if (tab === 'map') { fitBox = null; drawMap(); }
+}
 function onReceipt(d) {
   if (!playing() || txt(d.g, 16) !== curGame) return;
   const p = int(d.p, 1, N), st = ['d', 'a', 'x'].includes(d.s) ? d.s : '', id = txt(d.id, 16);
   const m = msgs.find(x => x.mine && x.id === id);
   if (!p || !st || !m || !m.rcpt || !m.rcpt.has(p)) return;
   if (st === 'd' && m.rcpt.get(p) !== 'w') return;      // they've already answered
+  if (m.cancelled && st !== 'd') return;
   m.rcpt.set(p, st); paintStatus(m);
 }
 // who a message I send is for (for its status list)
@@ -3210,7 +3257,7 @@ function rcptOf(to) {
 function pretendAnswers(m) {
   for (const p of m.rcpt.keys()) {
     setTimeout(() => { if (msgs.includes(m) && m.rcpt.get(p) === 'w') { m.rcpt.set(p, 'd'); paintStatus(m); } }, 300 + Math.random() * 900);
-    setTimeout(() => { if (msgs.includes(m)) { m.rcpt.set(p, Math.random() < 0.75 ? 'a' : 'x'); paintStatus(m); } }, 2500 + Math.random() * 4500);
+    setTimeout(() => { if (msgs.includes(m) && !m.cancelled) { m.rcpt.set(p, Math.random() < 0.75 ? 'a' : 'x'); paintStatus(m); } }, 2500 + Math.random() * 4500);
   }
 }
 // acknowledged messages on the main map: the place picked (with a dashed line from where the sender was), or where the sender was
@@ -3218,13 +3265,15 @@ function drawAcks() {
   if (!lmap) return;
   const keep = new Set();
   for (const m of msgs) {
-    if (m.mine || m.ack !== 'a') continue;
-    const pt = msgPoint(m); if (!pt) continue;
+    if (!onMap(m)) continue;
+    const pt = msgPoint(m), lbl = m.mine ? `yours \u2713${acksOf(m)}` : String(m.from);   // mine: how many acknowledged
     keep.add(m.id);
-    if (ackLayers.has(m.id)) continue;
-    const g = L.layerGroup();
+    const old = ackLayers.get(m.id);
+    if (old && old._lbl === lbl) continue;
+    if (old) old.remove();
+    const g = L.layerGroup(); g._lbl = lbl;
     if (m.tlat !== undefined && m.lat !== undefined) L.polyline([[m.lat, m.lon], [pt.lat, pt.lon]], { color: '#111', weight: 2, dashArray: '5 6', interactive: false }).addTo(g);
-    L.marker([pt.lat, pt.lon], { icon: tgIcon(m.k, m.from), interactive: false, keyboard: false, zIndexOffset: 800 }).addTo(g);
+    L.marker([pt.lat, pt.lon], { icon: tgIcon(m.k, lbl), interactive: false, keyboard: false, zIndexOffset: 800 }).addTo(g);
     g.addTo(lmap); ackLayers.set(m.id, g);
   }
   for (const [id, g] of ackLayers) if (!keep.has(id)) { g.remove(); ackLayers.delete(id); }
