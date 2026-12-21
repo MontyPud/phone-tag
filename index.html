@@ -1494,7 +1494,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261221-0005';         // build stamp; version.json on the site holds the newest one
+const VERSION = '20261221-1415';         // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -2026,9 +2026,12 @@ function cancelReload(why) {
   if (started) beep([150], 0.1);
   updateFire();
 }
-// pressing the button (or a trigger key): reload if out of ammo or pointing at the floor, otherwise fire
+// pressing the button (or a trigger key): reload if out of ammo; pointing at the floor with rounds left, a tap
+// fires and holding tops up; otherwise fire
+const TOPUP_HOLD = 300;          // ms: held this long at the floor means "top up", shorter is a shot
+let topupWait = null;            // { timer } while we wait to see if a press at the floor is a tap or a hold
 function press() {
-  if ($('game').hidden || reloading) return;
+  if ($('game').hidden || reloading || topupWait) return;
   unlockAudio();
   if (chartOn()) return fire();
   const st = fireState();
@@ -2038,10 +2041,16 @@ function press() {
     if (floor === false) fire();
     return startReload();
   }
-  if (st === 'ok' && me.ammo < gun.ammo && floor === true) return startReload();   // topping up
+  if (st === 'ok' && me.ammo < gun.ammo && floor === true) {   // tap: shoot (at someone low down); hold: top up
+    topupWait = { timer: setTimeout(() => { topupWait = null; if (!$('game').hidden && fireState() === 'ok') startReload(); }, TOPUP_HOLD) };
+    return;
+  }
   fire();
 }
-function release() { if (reloading) cancelReload(); }
+function release() {
+  if (topupWait) { clearTimeout(topupWait.timer); topupWait = null; fire(); return; }   // let go quickly: it was a shot
+  if (reloading) cancelReload();
+}
 setInterval(() => { if (!$('game').hidden) updateFire(); }, 250);
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 $('hitfx').addEventListener('click', () => { $('hitfx').hidden = true; });
