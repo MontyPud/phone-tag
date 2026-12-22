@@ -945,7 +945,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
     <div class="clash" id="roomClash" hidden></div>
     <div id="hostBox" hidden>
       <div class="form" style="padding:0;gap:14px">
-        <label>Game type<select id="mode"><option value="team">Team vs team</option><option value="ffa">All on all</option></select></label>
+        <label>Game type<select id="mode"><option value="team">Team vs team</option><option value="ffa">Free for all</option></select></label>
         <p class="note" id="modeHelp" style="margin:0"></p>
         <label><span id="targetLabel">Kills a team needs to win</span><input id="target" type="number" inputmode="numeric" enterkeyhint="done" min="1" max="99" value="10"></label>
         <p class="note" style="margin:0">Every hit that costs a life counts as a kill.</p>
@@ -1494,13 +1494,13 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261221-1415';         // build stamp; version.json on the site holds the newest one
+const VERSION = '20261222-1825';         // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
 const QR_CODES = { 'PT:REFILL-LIVES': 'Refill lives' };
 // Game types the host can pick in the lobby. More can be added later.
-const MODES = { team: 'Team vs team', ffa: 'All on all' };
+const MODES = { team: 'Team vs team', ffa: 'Free for all' };
 const TEAMS = { A: 'Red', B: 'Blue' };
 const DEFAULT_TARGET = { team: 10, ffa: 5 };   // kills needed to win
 // eye-test chart (code v3): row, band ID, distance an 80 mm band would be at to look this size from 4 m
@@ -2755,7 +2755,7 @@ function showResults() {
 // Positions come from the phone's GPS and travel scrambled like every other message. During a game each phone sends
 // its position every few seconds, and also whenever it fires. Every phone receives every position, but shows only:
 //   team vs team: you and your team (in your team's colour), plus opponents for 10 s after they fire (5 s solid, 5 s fading)
-//   all on all:   you, plus anyone for 10 s after they fire
+//   free for all:   you, plus anyone for 10 s after they fire
 // The map is always north-up and zooms itself: at least 30 m x 30 m, and further out if the players shown are spread out.
 const MAP_MIN_M = 30, REVEAL_MS = 5000, FADE_MS = 5000, POS_EVERY = 3000, POS_STALE = 15000, POS_GONE = 60000;
 let gpsWatch = null, gpsErr = '', myPos = null, posTimer = null;
@@ -2960,11 +2960,11 @@ function clearMsgs() {
   $('msgList').replaceChildren(); $('msgNone').hidden = false; $('cSent').textContent = '';
   cTo = null; cKind = ''; cPoint = null; hideToast(); msgBadge(); chatStep(1);
 }
-// who I can pick one by one: my team's players (team vs team) or everyone else (all on all)
+// who I can pick one by one: my team's players (team vs team) or everyone else (free for all)
 function pickable() {
   if (practising()) return pretendMates();
   if (!playing()) return [];
-  if (setup.mode !== 'team') return [];          // all on all: no team, so nobody to message one by one
+  if (setup.mode !== 'team') return [];          // free for all: no team, so nobody to message one by one
   const mine = teamOf(me.player);
   return setup.players.filter(([p]) => p !== me.player && !!mine && teamOf(p) === mine);
 }
@@ -3017,7 +3017,7 @@ function renderTo() {
   if (list.length) h += `<p class="chint" style="margin-top:10px">Or pick players on your team:</p>`
     + list.map(([p]) => `<button type="button" class="rc${on(cTo && cTo.k === 'some' && cTo.b.includes(p))}" data-p="${p}"><div class="num ${teamC(p)}">${p}</div>${esc(nameIs(p))}</button>`).join('');
   else if (team) h += '<p class="chint" style="margin-top:10px">Nobody else is on your team.</p>';
-  else h += '<p class="chint">All on all has no teams, so the only message is \u201cI\u2019m genuinely hurt\u201d, which goes to everyone.</p>';
+  else h += '<p class="chint">Free for all has no teams, so the only message is \u201cI\u2019m genuinely hurt\u201d, which goes to everyone.</p>';
   // everyone (both teams) is only for "genuinely hurt"
   h += `<button type="button" class="rc${on(cTo && cTo.k === 'all')}" data-to="all" style="margin-top:10px">Everyone${team ? ' <small>(both teams): only for \u201cI\u2019m genuinely hurt\u201d</small>' : ' <small>(only \u201cI\u2019m genuinely hurt\u201d)</small>'}</button>`;
   if (!canChat()) h = '<p class="chint">Messages can be sent while a game is on.</p>';
