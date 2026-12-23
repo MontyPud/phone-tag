@@ -1496,7 +1496,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261223-1012';         // build stamp; version.json on the site holds the newest one
+const VERSION = '20261223-2028';         // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -2314,19 +2314,28 @@ async function fire() {
       return;
     }
     const t0 = performance.now();
-    const [resA, resB] = await scan([g.getImageData(0, 0, cw, ch), g2.getImageData(0, 0, ww, wh)]);
-    const ms = Math.round(performance.now() - t0);
-    // put both into the coordinates of the middle crop
-    const res = resA.concat(resB.map(r => Object.assign({}, r, {
-      box: [r.box[0] / f - sx, r.box[1] / f - sy, r.box[2] / f - sx, r.box[3] / f - sy],
-      cx: r.cx / f - sx, cy: r.cy / f - sy, unitPx: r.unitPx / f, whole: true
-    })));
-    res.forEach(r => { r.distToCentre = Math.hypot(r.cx - cw / 2, r.cy - ch / 2) / Math.hypot(W / 2, H / 2); });
     const [zx, zy] = zoneXY(W, H), cx = cw / 2, cy = ch / 2;
     const onCross = r => r.box[2] > cx - zx && r.box[0] < cx + zx && r.box[3] > cy - zy && r.box[1] < cy + zy;
+    const dist = r => { r.distToCentre = Math.hypot(r.cx - cw / 2, r.cy - ch / 2) / Math.hypot(W / 2, H / 2); };
     // practising: any band counts. In a game: your own band number doesn't
-    const firm = res.filter(r => r.kind === 'h' && r.strong && (role === 'solo' || r.id !== me.player));
-    const target = firm.filter(onCross).sort((a, b) => a.distToCentre - b.distToCentre)[0];
+    const usable = r => r.kind === 'h' && r.strong && (role === 'solo' || r.id !== me.player);
+    const pick = list => list.filter(usable).filter(onCross).sort((a, b) => a.distToCentre - b.distToCentre)[0];
+    const imgB = g2.getImageData(0, 0, ww, wh);          // taken now, so both looks are of the same moment
+    // first look: the middle at full detail. A hit there is reported straight away (Alec, 23 Dec)
+    const [resA] = await scan([g.getImageData(0, 0, cw, ch)]);
+    resA.forEach(dist);
+    let res = resA, target = pick(resA);
+    if (!target) {                                       // second look: the whole frame, in the middle crop's coordinates
+      const [resB] = await scan([imgB]);
+      res = resA.concat(resB.map(r => Object.assign({}, r, {
+        box: [r.box[0] / f - sx, r.box[1] / f - sy, r.box[2] / f - sx, r.box[3] / f - sy],
+        cx: r.cx / f - sx, cy: r.cy / f - sy, unitPx: r.unitPx / f, whole: true
+      })));
+      res.forEach(dist);
+      target = pick(res);
+    }
+    const ms = Math.round(performance.now() - t0);
+    const firm = res.filter(usable);
     if (latest()) thumb(cv, res, target, cw, ch, zx, zy);
     if (target) {
       shootAt(target.id, target.unitPx, ms, photo);
