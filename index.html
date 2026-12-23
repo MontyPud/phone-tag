@@ -142,6 +142,7 @@ html:has(#game:not([hidden])),body:has(#game:not([hidden])){overflow:hidden;over
 .rmsg{font-weight:600;color:var(--warn);min-height:0}.rmsg:empty{display:none}
 .rotate{display:none;position:fixed;inset:0;z-index:40;background:#121212;color:#fff;place-items:center;text-align:center;font:700 26px "Barlow Condensed",sans-serif;padding:20px}
 @media (orientation:portrait){#game:not([hidden]) .rotate{display:grid}}
+.rotnote{display:block;max-width:420px;margin:16px auto 0;font:500 16px/1.35 system-ui,sans-serif;color:#cfcfcf}
 .view svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .hud{position:absolute;left:0;right:0;bottom:0;padding:10px 14px;background:linear-gradient(transparent,rgb(0 0 0/.75));font:700 26px/1.1 "Barlow Condensed",sans-serif;color:#fff;pointer-events:none}
 .hud.hit{color:#5ee08f}.hud:empty{display:none}
@@ -907,9 +908,10 @@ svg.leaflet-image-layer.leaflet-interactive path {
     <label>Your name<input id="name" maxlength="20" autocomplete="off" enterkeyhint="done" placeholder="e.g. Sam"></label>
     <label>The number on your band<select id="player"></select></label>
     <button class="pri" id="host" type="button">Start a new game</button>
-    <div class="or">or join a game someone has started</div>
+    <div class="or" id="orLine">or join a game someone has started</div>
     <button id="scanJoin" type="button">Scan the host's QR code</button>
     <button class="pri" id="join" type="button" hidden>Join the game</button>
+    <button id="forget" type="button" hidden>Leave this game</button>
     <button id="solo" type="button">Practise on my own</button>
     <div class="err" id="lobErr" hidden></div>
     <div class="note" id="lobNote" aria-live="polite"></div>
@@ -1050,7 +1052,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
       <div class="foot"><button id="leave" type="button">Leave game</button><button id="endGame" type="button" hidden>End the game now</button></div>
     </div>
   </aside>
-  <div class="rotate" aria-live="polite"><div><svg viewBox="0 0 64 64" width="90" height="90" aria-hidden="true" fill="none" stroke="#ffd60a" stroke-width="4"><rect x="20" y="6" width="24" height="40" rx="4"/><path d="M10 50a26 26 0 0 0 40 8M50 58l2-10-10 2"/></svg><br>Turn your phone sideways to play</div></div>
+  <div class="rotate" aria-live="polite"><div><svg viewBox="0 0 64 64" width="90" height="90" aria-hidden="true" fill="none" stroke="#ffd60a" stroke-width="4"><rect x="20" y="6" width="24" height="40" rx="4"/><path d="M10 50a26 26 0 0 0 40 8M50 58l2-10-10 2"/></svg><br>Turn your phone sideways to play<small class="rotnote">Won't turn? Switch off the phone's rotation lock (iPhone: swipe down from the top-right corner and tap the padlock).</small><small class="rotnote" id="iosFull" hidden>For full screen on an iPhone: in Safari tap Share, then “Add to Home Screen”, and start Phone Tag from its icon.</small></div></div>
 </section>
 
 <div class="hitfx self" id="selffx" hidden role="alert"><div><b>OI!</b><span>Don't shoot yourself!</span><br><span id="selfWhy" style="font-size:16px"></span></div></div>
@@ -1494,7 +1496,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261222-1825';         // build stamp; version.json on the site holds the newest one
+const VERSION = '20261223-1012';         // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -1691,8 +1693,8 @@ function joinLink() { return location.origin + location.pathname + '#join=' + co
 function gotJoin(j, how) {
   pendingJoin = j; lobbyError('');
   try { sessionStorage.setItem('pt-join', j.code + '.' + j.key); } catch (e) { }   // so a reloaded page can go back to it
-  $('join').hidden = false;
-  $('scanJoin').textContent = 'Scan a different QR code';
+  $('join').hidden = false; $('forget').hidden = false;          // a game was found: just Join or Leave
+  $('host').hidden = true; $('orLine').hidden = true; $('scanJoin').hidden = true;
   $('lobNote').textContent = `${how} ${me.name.trim() ? 'Check your band number, then press "Join the game".' : 'Type your name and pick your band, then press "Join the game".'}`;
 }
 (function () {   // opened from a join link (or a phone camera scanning the QR code), or reloaded after scanning
@@ -1753,6 +1755,14 @@ $('scanJoin').onclick = async () => {
   tick();
 };
 $('scanCancel').onclick = stopScan;
+// "Leave this game" on the start page: forget the scanned game and go back to the usual choices
+$('forget').onclick = () => {
+  pendingJoin = null; lobbyError('');
+  try { sessionStorage.removeItem('pt-join'); } catch (e) { }
+  $('join').hidden = true; $('forget').hidden = true;
+  $('host').hidden = false; $('orLine').hidden = false; $('scanJoin').hidden = false;
+  $('lobNote').textContent = '';
+};
 
 function newCode() { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 4; i++) s += a[Math.floor(Math.random() * a.length)]; return s; }
 function lobbyError(s) { $('lobErr').hidden = !s; $('lobErr').textContent = s || ''; }
@@ -2130,15 +2140,35 @@ async function applyShutter() {
 }
 $('shutter').addEventListener('change', applyShutter);
 function stopCam() { try { stream && stream.getTracks().forEach(t => t.stop()); } catch (e) { } stream = null; track = null; }
+// the hit zone's half-width and half-height in picture pixels. It always has the screen's shape (wider than tall on a
+// sideways phone), even when the camera hands over an upright picture, as one iPhone did
+function zoneXY(W, H) {
+  const b = $('view').getBoundingClientRect(), land = !(b.width && b.height) || b.width >= b.height;
+  const L = Math.max(W, H), S = Math.min(W, H);
+  return land ? [ZONE * L, ZONE * S] : [ZONE * S, ZONE * L];
+}
+// an upright picture on a sideways screen: start the camera again (twice at most per game), so it hands over a sideways one
+let camFixes = 0, camFixT = 0;
+function checkCamShape() {
+  clearTimeout(camFixT);
+  camFixT = setTimeout(() => {
+    const v = $('video'), b = $('view').getBoundingClientRect();
+    if ($('game').hidden || !stream || !v.videoWidth || !b.width || camFixes >= 2) return;
+    if ((b.width > b.height) === (v.videoWidth > v.videoHeight) || v.videoWidth === v.videoHeight) return;
+    camFixes++; stopCam(); startCam();
+  }, 1200);
+}
+$('video').addEventListener('resize', () => { drawSight(); checkCamShape(); });
 // crosshair and hit zone, drawn over the part of the view where the picture actually is
 function drawSight() {
   const v = $('video'), box = $('view').getBoundingClientRect();
   if (!v.videoWidth || !box.width) return;
   const s = Math.max(box.width / v.videoWidth, box.height / v.videoHeight); // the view fills its box (cover)
   const pw = v.videoWidth * s / box.width * 100, ph = v.videoHeight * s / box.height * 100;
-  const zx = ZONE * pw, zy = ZONE * ph * (v.videoWidth / v.videoHeight) * (box.height / box.width) * (box.width / box.height);
+  const [zxV, zyV] = zoneXY(v.videoWidth, v.videoHeight);
+  const zx = zxV / v.videoWidth * pw, zy = zyV / v.videoHeight * ph;
   const on = !!(lock && lock.id), col = on ? '#5ee08f' : '#ffd60a';
-  $('sight').innerHTML = `<rect x="${50 - zx}" y="${50 - ZONE * ph}" width="${2 * zx}" height="${2 * ZONE * ph}" fill="none" stroke="${on ? '#5ee08f' : '#e3122d'}" stroke-width="${on ? 4 : 2}" ${on ? '' : 'stroke-dasharray="6 4"'} vector-effect="non-scaling-stroke"/>
+  $('sight').innerHTML = `<rect x="${50 - zx}" y="${50 - zy}" width="${2 * zx}" height="${2 * zy}" fill="none" stroke="${on ? '#5ee08f' : '#e3122d'}" stroke-width="${on ? 4 : 2}" ${on ? '' : 'stroke-dasharray="6 4"'} vector-effect="non-scaling-stroke"/>
     <path d="M${50 - 7} 50H${50 - 2}M${50 + 2} 50H${50 + 7}M50 ${50 - 9}V${50 - 3}M50 ${50 + 3}V${50 + 9}" stroke="${col}" stroke-width="3" vector-effect="non-scaling-stroke"/>`;
   const mate = on && teamMate(lock.id);
   $('lockTag').textContent = on ? (mate ? 'TEAMMATE · P' : 'ON TARGET · ' + (role === 'solo' ? 'band ' : 'P')) + lock.id : '';
@@ -2200,7 +2230,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       const took = performance.now() - t0;
       aimMs = aimMs ? aimMs * 0.8 + took * 0.2 : took;
       if (performance.now() - aimShown > 2000) { aimShown = performance.now(); $('res').textContent = `Camera ${W}×${H} · aiming reads take ${Math.round(aimMs)} ms`; }
-      const zx = ZONE * W, zy = ZONE * H, cx = cw / 2, cy = ch / 2;
+      const [zx, zy] = zoneXY(W, H), cx = cw / 2, cy = ch / 2;
       const t = res.filter(r => r.kind === 'h' && r.strong && (role === 'solo' || r.id !== me.player) &&
         r.box[2] > cx - zx && r.box[0] < cx + zx && r.box[3] > cy - zy && r.box[1] < cy + zy)
         .sort((a, b) => Math.hypot(a.cx - cx, a.cy - cy) - Math.hypot(b.cx - cx, b.cy - cy))[0];
@@ -2247,7 +2277,7 @@ async function fire() {
     me.ammo--; reloadMsg(''); updateFire(); revealShot();
     $('shotfx').classList.remove('go'); void $('shotfx').offsetWidth; $('shotfx').classList.add('go');
     beep(gun.sound.freqs, gun.sound.dur, gun.sound.type);
-    thumb(aimCv, [], null, aimCv.width, aimCv.height, ZONE * v.videoWidth, ZONE * v.videoHeight);
+    thumb(aimCv, [], null, aimCv.width, aimCv.height, ...zoneXY(v.videoWidth, v.videoHeight));
     shootAt(lock.id, lock.unitPx, 0, photo);
     return;
   }
@@ -2274,7 +2304,7 @@ async function fire() {
     const g2 = cv2.getContext('2d', { willReadFrequently: true }); g2.drawImage(v, 0, 0, ww, wh);
     // a game QR code in view? (it takes priority over shooting)
     const qr = await findQR(cv2, cv);
-    if (qr !== null) { thumb(cv, [], null, cw, ch, ZONE * W, ZONE * H); useQR(qr); return; }
+    if (qr !== null) { thumb(cv, [], null, cw, ch, ...zoneXY(W, H)); useQR(qr); return; }
     if (fireState() === 'out') { if (latest()) verdict('miss', 'You\'re out', 'No lives left. Point at a lives QR code and press the button to get back in.'); return; }
     if (empty) {
       beep([120, 90], 0.06);
@@ -2292,7 +2322,7 @@ async function fire() {
       cx: r.cx / f - sx, cy: r.cy / f - sy, unitPx: r.unitPx / f, whole: true
     })));
     res.forEach(r => { r.distToCentre = Math.hypot(r.cx - cw / 2, r.cy - ch / 2) / Math.hypot(W / 2, H / 2); });
-    const zx = ZONE * W, zy = ZONE * H, cx = cw / 2, cy = ch / 2;
+    const [zx, zy] = zoneXY(W, H), cx = cw / 2, cy = ch / 2;
     const onCross = r => r.box[2] > cx - zx && r.box[0] < cx + zx && r.box[3] > cy - zy && r.box[1] < cy + zy;
     // practising: any band counts. In a game: your own band number doesn't
     const firm = res.filter(r => r.kind === 'h' && r.strong && (role === 'solo' || r.id !== me.player));
@@ -2336,7 +2366,7 @@ function hitPhoto(v) {
       px[i] = px[i + 1] = px[i + 2] = y;
     }
     g.putImageData(d, 0, 0);
-    const zx = ZONE * W, zy = ZONE * H;                               // the shooter's hit zone and crosshair
+    const [zx, zy] = zoneXY(W, H);                                    // the shooter's hit zone and crosshair
     g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.5; g.setLineDash([5, 4]);
     g.strokeRect(W / 2 - zx, H / 2 - zy, 2 * zx, 2 * zy); g.setLineDash([]);
     g.beginPath(); g.moveTo(W / 2 - 12, H / 2); g.lineTo(W / 2 + 12, H / 2); g.moveTo(W / 2, H / 2 - 12); g.lineTo(W / 2, H / 2 + 12); g.stroke();
@@ -2483,6 +2513,7 @@ function enterGame() {
   $('tabChat').title = 'Messages';
   if (tab === 'chat' && role !== 'online' && role !== 'solo') showTab('feed');
   verdict('', 'Ready', 'Put the crosshair on a band and fire.');
+  camFixes = 0; $('iosFull').hidden = !(/iPhone|iPod/.test(navigator.userAgent) && !installed());
   shareMe(); if (!stream) startCam(); keepAwake(); updateFire(); renderScore();
   hideKeyboard(); lockOrient('landscape');
 }
