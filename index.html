@@ -144,12 +144,12 @@ html:has(#game:not([hidden])),body:has(#game:not([hidden])){overflow:hidden;over
 .gbar{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
 .gbar b{font:700 22px "Barlow Condensed",sans-serif;color:var(--hv)}.gbar span{font-weight:600;font-size:14px;color:var(--mute)}
 .rmsg{font-weight:600;color:var(--warn);min-height:0}.rmsg:empty{display:none}
-/* held upright: camera on top, then the panel, Fire and the Chat/Map/Feed bar at the bottom under the thumbs */
+/* held upright: camera on top, then ammo, lives and Fire, then the panel, and the Chat/Map/Feed bar at the bottom */
 @media (orientation:portrait){
 #game:not([hidden]){grid-template-columns:100%;grid-template-rows:minmax(0,1fr) minmax(0,44%) auto}
 #game .view{grid-row:1}
 #game .side{grid-row:2;padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left);border-top:1px solid var(--line)}
-#game .side .ctrl{order:9;border-bottom:0;border-top:1px solid var(--line);padding:8px 12px}
+#game .side .ctrl{padding:8px 12px}   /* straight under the camera, above the Feed, Map or Chat panel */
 #game .fire{width:clamp(140px,40vw,200px);min-height:62px}
 #game .tabs{grid-row:3;flex-direction:row;height:auto;gap:6px;padding:6px max(8px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));border:0;border-top:1px solid var(--line)}
 #game .tabs button{flex:1;min-height:40px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:16px}
@@ -1533,7 +1533,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261224-1600';         // build stamp; version.json on the site holds the newest one
+const VERSION = '20261224-1730';         // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -3174,7 +3174,7 @@ function showResults() {
 //   team vs team: you and your team (in your team's colour), plus opponents for 10 s after they fire (5 s solid, 5 s fading)
 //   free for all:   you, plus anyone for 10 s after they fire
 // The map is always north-up and zooms itself: at least 30 m x 30 m, and further out if the players shown are spread out.
-const MAP_MIN_M = 30, REVEAL_MS = 5000, FADE_MS = 5000, POS_EVERY = 3000, POS_STALE = 15000, POS_GONE = 60000;
+const MAP_MIN_M = 60, REVEAL_MS = 5000, FADE_MS = 5000, POS_EVERY = 3000, POS_STALE = 15000, POS_GONE = 60000;
 let gpsWatch = null, gpsErr = '', myPos = null, posTimer = null;
 const seen = new Map();          // band -> { lat, lon, t, shotLat, shotLon, shotT }
 let lmap = null, meAcc = null, mapTimer = null, fitBox = null, tab = 'feed';
@@ -3273,6 +3273,7 @@ function initMap() {
     boxZoom: false, keyboard: false, tap: false, zoomSnap: 0, zoomDelta: 0.5, maxZoom: 22, fadeAnimation: true });
   lmap.attributionControl.setPrefix(false);
   tiles().addTo(lmap);
+  L.control.scale({ imperial: false, position: 'bottomleft', maxWidth: 90 }).addTo(lmap);   // distances, even where the map shows little (an open hill)
   lmap.setView([51.5, -0.12], 3);
   try { new ResizeObserver(() => { if (lmap && tab === 'map') { lmap.invalidateSize(); fitBox = null; drawMap(); } }).observe($('map')); } catch (e) { }
 }
@@ -3308,7 +3309,7 @@ function drawMap() {
   fitMap(zoomPoints(pts));
   mapNote(pts);
 }
-// zoom to the points given, never closer than 30 m x 30 m or wider than 1 km; only move when someone gets near the edge or it's far too zoomed out
+// zoom to the points given, never closer than 60 m x 60 m, like the message map (closer, an open hill or field was one plain colour, which looked blank) or wider than 1 km; only move when someone gets near the edge or it's far too zoomed out
 function fitMap(pts) {
   if (!pts.length) return;
   let s = Infinity, n = -Infinity, w = Infinity, e = -Infinity;
@@ -3327,7 +3328,7 @@ function fitMap(pts) {
   const ph = spread ? (n - s) * 0.1 : 0, pw = spread ? (e - w) * 0.1 : 0;
   fitBox = { s: s - Math.min(ph, Math.max(0, (MAP_MAX_M / mLat - (n - s)) / 2)), n: n + Math.min(ph, Math.max(0, (MAP_MAX_M / mLat - (n - s)) / 2)),
     w: w - Math.min(pw, Math.max(0, (MAP_MAX_M / mLon - (e - w)) / 2)), e: e + Math.min(pw, Math.max(0, (MAP_MAX_M / mLon - (e - w)) / 2)) };   // the edge room never takes it past 1 km
-  lmap.fitBounds([[fitBox.s, fitBox.w], [fitBox.n, fitBox.e]], { padding: [22, 22], maxZoom: 22, animate: true, duration: 0.5 });   // padding leaves room for the markers themselves
+  lmap.fitBounds([[fitBox.s, fitBox.w], [fitBox.n, fitBox.e]], { padding: [22, 22], maxZoom: 19, animate: true, duration: 0.5 });   // 19: the most detailed map tiles there are   // padding leaves room for the markers themselves
 }
 function mapNote(pts) {
   let t;
