@@ -62,6 +62,10 @@ html:has(#game:not([hidden])),body:has(#game:not([hidden])){overflow:hidden;over
 .mk.me{width:36px;height:36px;margin:0;border:3px solid #fff;outline:3px solid #111;font-size:20px}
 .mk.shot{border-style:dashed}
 .mk{position:relative}
+.mk .cone{position:absolute;left:50%;top:50%;width:92px;height:92px;z-index:-1;pointer-events:none;transform:translate(-50%,-50%);overflow:visible}
+.mk .cone path{fill:rgb(102 102 102/.35);stroke:rgb(0 0 0/.55);stroke-width:2;stroke-linejoin:round}
+.mk.A .cone path,.mk.foe .cone path{fill:rgb(227 18 45/.32)}.mk.B .cone path{fill:rgb(31 111 255/.32)}.mk.Y .cone path{fill:rgb(255 214 10/.45)}
+.mk.me .cone{width:110px;height:110px}.mk.me .cone path{stroke:#111;stroke-width:2.5}
 .mk.dead::after{content:"\1F480";position:absolute;inset:-6px;display:grid;place-items:center;font-size:30px;line-height:1;opacity:.55;pointer-events:none}
 /* messages (the Chat button) */
 .tabs button{position:relative}
@@ -1504,7 +1508,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261224-1130';         // build stamp; version.json on the site holds the newest one
+const VERSION = '20261224-1400';         // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -1654,7 +1658,8 @@ function handleMsg(topic, buf) {
     if (d.t === 'mc') { onCancel(d); return; }
     if (d.t === 'pos' || d.t === 'sp') {
       const p = int(d.p, 1, N), lat = Number(d.lat), lon = Number(d.lon);
-      if (p && isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) onPos(p, lat, lon, d.t === 'sp', txt(d.g, 16), d.l === undefined ? null : int(d.l, 0, 9));
+      const h = typeof d.h === 'number' && isFinite(d.h) ? ((Math.round(d.h) % 360) + 360) % 360 : null;
+      if (p && isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) onPos(p, lat, lon, d.t === 'sp', txt(d.g, 16), d.l === undefined ? null : int(d.l, 0, 9), h);
       return;
     }
     if (d.t === 'qr') {
@@ -2907,30 +2912,65 @@ function stopGPS() {
 // phones only report a new position when they move, so the last one stays good while the GPS is on
 const gpsFresh = () => !!myPos && gpsErr !== 'denied';
 const r6 = v => Math.round(v * 1e6) / 1e6;
-function sendPos() { if (playing() && gpsFresh()) send({ t: 'pos', g: curGame, p: me.player, lat: r6(myPos.lat), lon: r6(myPos.lon), l: me.lives }, 0); }
-function revealShot() { if (playing() && gpsFresh()) send({ t: 'sp', g: curGame, p: me.player, lat: r6(myPos.lat), lon: r6(myPos.lon) }); }
-function onPos(p, lat, lon, shot, g, lives) {
+function withHeading(m) { const h = myHeading(); if (h !== null) m.h = Math.round(h) % 360; return m; }
+function sendPos() {
+  if (!playing() || !gpsFresh()) return;
+  const m = withHeading({ t: 'pos', g: curGame, p: me.player, lat: r6(myPos.lat), lon: r6(myPos.lon), l: me.lives });
+  posSent = { t: Date.now(), h: m.h === undefined ? null : m.h };
+  send(m, 0);
+}
+function revealShot() { if (playing() && gpsFresh()) send(withHeading({ t: 'sp', g: curGame, p: me.player, lat: r6(myPos.lat), lon: r6(myPos.lon) })); }
+// ---------- which way the back camera points (compass) ----------
+// From the phone's orientation: Android Chrome's deviceorientationabsolute (alpha from north), or on iPhones the
+// compass heading. The back camera looks along the phone's -z axis; its direction across the ground is the heading,
+// in degrees clockwise from north. Smoothed, and held while the phone points almost straight up or down.
+let headV = null, posSent = { t: 0, h: null };
+const HEAD_FRESH = 3000;
+function camHeading(alpha, beta, gamma) {
+  const d = Math.PI / 180, ca = Math.cos(alpha * d), sa = Math.sin(alpha * d), cb = Math.cos(beta * d), sb = Math.sin(beta * d), cg = Math.cos(gamma * d), sg = Math.sin(gamma * d);
+  const vx = -(ca * sg + sa * sb * cg), vy = -(sa * sg - ca * sb * cg);   // -z of the phone in east/north terms
+  const len = Math.hypot(vx, vy);
+  return len < 0.35 ? null : { x: vx / len, y: vy / len };
+}
+function onHeading(alpha, beta, gamma) {
+  if (alpha === null || beta === null || gamma === null) return;
+  const v = camHeading(alpha, beta, gamma); if (!v) return;
+  const now = Date.now();
+  if (!headV || now - headV.t > HEAD_FRESH) headV = { x: v.x, y: v.y, t: now };
+  else { const k = 0.35, x = headV.x * (1 - k) + v.x * k, y = headV.y * (1 - k) + v.y * k, l = Math.hypot(x, y) || 1; headV = { x: x / l, y: y / l, t: now }; }
+  // turned a lot since the last position went out: send one now (at most once a second)
+  const h = myHeading();
+  if (h !== null && posSent.h !== null && now - posSent.t > 1000 && Math.abs(((h - posSent.h + 540) % 360) - 180) >= 10) sendPos();
+}
+function myHeading() { return headV && Date.now() - headV.t < HEAD_FRESH ? (Math.atan2(headV.x, headV.y) * 180 / Math.PI + 360) % 360 : null; }
+window.addEventListener('deviceorientationabsolute', e => onHeading(e.alpha, e.beta, e.gamma));
+window.addEventListener('deviceorientation', e => {
+  if (typeof e.webkitCompassHeading === 'number' && isFinite(e.webkitCompassHeading)) onHeading(360 - e.webkitCompassHeading, e.beta, e.gamma);   // iPhone
+  else if (e.absolute === true && !('ondeviceorientationabsolute' in window)) onHeading(e.alpha, e.beta, e.gamma);
+});
+function onPos(p, lat, lon, shot, g, lives, h) {
   if (!playing() || g !== curGame || p === me.player) return;
   const s = seen.get(p) || {};
   s.lat = lat; s.lon = lon; s.t = Date.now();
   if (lives !== null && lives !== undefined) s.dead = lives === 0;
-  if (shot) { s.shotLat = lat; s.shotLon = lon; s.shotT = Date.now(); }
+  if (!shot) s.h = h;
+  if (shot) { s.shotLat = lat; s.shotLon = lon; s.shotT = Date.now(); s.shotH = h; }
   seen.set(p, s);
   if (tab === 'map') drawMap();
 }
 // who is on the map right now, and how solid
 function mapPoints() {
   const now = Date.now(), pts = [], team = playing() && setup.mode === 'team', mine = team ? teamOf(me.player) : '';
-  if (gpsFresh()) pts.push({ k: 'me', p: me.player, lat: myPos.lat, lon: myPos.lon, cls: (team ? mine : 'Y') + ' me' + (playing() && me.lives <= 0 ? ' dead' : ''), op: 1 });
+  if (gpsFresh()) pts.push({ k: 'me', p: me.player, lat: myPos.lat, lon: myPos.lon, cls: (team ? mine : 'Y') + ' me' + (playing() && me.lives <= 0 ? ' dead' : ''), op: 1, h: myHeading() });
   if (playing()) for (const [p, s] of seen) {
     if (team && mine && teamOf(p) === mine) {
       const age = now - s.t;
-      if (age < POS_GONE) pts.push({ k: 't' + p, p, lat: s.lat, lon: s.lon, cls: mine + (s.dead ? ' dead' : ''), op: age < POS_STALE ? 1 : 0.45 });   // a skull over teammates who are out
+      if (age < POS_GONE) pts.push({ k: 't' + p, p, lat: s.lat, lon: s.lon, cls: mine + (s.dead ? ' dead' : ''), op: age < POS_STALE ? 1 : 0.45, h: age < POS_STALE ? s.h : null });   // a skull over teammates who are out
       continue;
     }
     if (s.shotT) {
       const a = now - s.shotT;
-      if (a < REVEAL_MS + FADE_MS) pts.push({ k: 's' + p, p, lat: s.shotLat, lon: s.shotLon, cls: team ? teamOf(p) || 'foe' : 'foe shot', op: a < REVEAL_MS ? 1 : Math.max(0, 1 - (a - REVEAL_MS) / FADE_MS) });
+      if (a < REVEAL_MS + FADE_MS) pts.push({ k: 's' + p, p, lat: s.shotLat, lon: s.shotLon, cls: team ? teamOf(p) || 'foe' : 'foe shot', op: a < REVEAL_MS ? 1 : Math.max(0, 1 - (a - REVEAL_MS) / FADE_MS), h: s.shotH });
     }
   }
   return pts;
@@ -2959,16 +2999,20 @@ function initMap() {
 }
 // the street map's tiles, with the credit OpenStreetMap asks for: it must stay visible on every map
 const tiles = () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 22, maxNativeZoom: 19, attribution: '\u00a9 OpenStreetMap' });
-const mkIcon = (p, cls) => L.divIcon({ className: 'mkw', html: `<div class="mk ${cls}">${p}</div>`, iconSize: [36, 36], iconAnchor: [18, 18] });
+const CONE = '<svg class="cone" viewBox="-50 -50 100 100" aria-hidden="true"><path d="M0,-6 L-21,-45 A46,46 0 0,1 21,-45 Z"/></svg>';   // about 50° wide, pointing up (north) before turning
+const mkHtml = (p, cls, cone) => `<div class="mk ${cls}">${p}${cone ? CONE : ''}</div>`;
+const mkIcon = (p, cls, cone) => L.divIcon({ className: 'mkw', html: mkHtml(p, cls, cone), iconSize: [36, 36], iconAnchor: [18, 18] });
+function turnCone(m, h) { const el = m.getElement(), c = el && el.querySelector('.cone'); if (c && h !== null && h !== undefined) c.style.transform = `translate(-50%,-50%) rotate(${Math.round(h)}deg)`; }
 // put the players' markers on a map (the main map, or the one for picking a place in a message)
 function syncMarkers(map, marks, pts) {
   const keep = new Set();
   for (const q of pts) {
     keep.add(q.k);
     let m = marks.get(q.k);
-    const html = `<div class="mk ${q.cls}">${q.p}</div>`;
-    if (!m) { m = L.marker([q.lat, q.lon], { icon: mkIcon(q.p, q.cls), keyboard: false, interactive: false }).addTo(map); m._html = html; marks.set(q.k, m); }
-    else { m.setLatLng([q.lat, q.lon]); if (m._html !== html) { m.setIcon(mkIcon(q.p, q.cls)); m._html = html; } }
+    const cone = q.h !== null && q.h !== undefined, html = mkHtml(q.p, q.cls, cone);
+    if (!m) { m = L.marker([q.lat, q.lon], { icon: mkIcon(q.p, q.cls, cone), keyboard: false, interactive: false }).addTo(map); m._html = html; marks.set(q.k, m); }
+    else { m.setLatLng([q.lat, q.lon]); if (m._html !== html) { m.setIcon(mkIcon(q.p, q.cls, cone)); m._html = html; } }
+    if (cone) turnCone(m, q.h);
     m.setOpacity(q.op);
     if (q.k === 'me') m.setZIndexOffset(1000);
   }
@@ -3016,6 +3060,8 @@ function mapNote(pts) {
   else t = 'You (yellow). Other players show for 10 s when they fire.';
   if (ackedPoints().length) t += ' Acknowledged messages show too.';
   if (refills.size) t += ' Green hearts are refill points.';
+  if (pts && pts.some(q => q.h !== null && q.h !== undefined)) t += ' Cones show which way each camera is pointing.';
+  else if (gpsFresh() && myHeading() === null) t += ' (This phone isn\u2019t giving a compass direction yet.)';
   const acc = gpsFresh() ? ` GPS \u00b1${Math.round(myPos.acc)} m.` : '';
   $('mapNote').textContent = t + acc;
 }
