@@ -229,6 +229,17 @@ details canvas{display:block;width:200px;max-width:100%;height:auto;margin:8px a
 .tag{display:inline-block;font:700 16px "Barlow Condensed",sans-serif;letter-spacing:.5px;padding:2px 10px;border-radius:7px;color:#fff;background:#4a4a4a}
 .tag.A,.num.A{background:#e3122d;color:#fff}.tag.B,.num.B{background:#1f6fff;color:#fff}
 .setup{background:var(--card);border-radius:12px;padding:12px 14px;margin:0}
+/* weak signal: a bar on the camera view and in the lobby, a dot by each player, greyed-out players with no signal */
+.netbar{position:absolute;top:max(8px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));z-index:3;max-width:60%;padding:3px 10px;border-radius:8px;background:rgb(190 20 35/.88);color:#fff;font:700 18px/1.15 "Barlow Condensed",sans-serif;pointer-events:none}
+.netbar[hidden]{display:none}
+.netwarn{background:#5a1018;color:#fff;border-radius:10px;padding:8px 12px;font-weight:600}
+.netwarn:empty{display:none}
+.sig{display:inline-block;width:10px;height:10px;border-radius:50%;background:#2fbf71;margin-right:6px;vertical-align:1px}
+.sig.off{background:#e0a400}
+.lostnote{color:#e0a400}
+.p.lost,tr.lost{opacity:.55}
+.roomtop{display:flex;gap:10px}.roomtop button{flex:1}
+#tabLeave{color:#ff8a8a}
 .setup b{color:var(--hv)}
 .form h2{font-size:26px;margin-top:10px}
 .score{font:700 22px "Barlow Condensed",sans-serif;margin:4px 0 2px}.score:empty{display:none}
@@ -934,6 +945,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
     <button id="solo" type="button">Practise on my own</button>
     <div class="err" id="lobErr" hidden></div>
     <div class="note" id="lobNote" aria-live="polite"></div>
+    <button id="cancelJoin" type="button" hidden>Cancel</button>
     <details class="note"><summary>Trouble connecting?</summary>
       <p>The game passes hits between phones through a free public message server. If one isn't working, try the other. Every phone in the game must use the same one.</p>
       <label>Server<select id="server"><option value="emqx">EMQX (default)</option><option value="hivemq">HiveMQ</option></select></label>
@@ -955,13 +967,14 @@ svg.leaflet-image-layer.leaflet-interactive path {
     <p id="roomSub">Others join by scanning the QR code.</p>
   </div></div>
   <div class="wrap form">
+    <div class="roomtop"><button id="roomReconnect" type="button">Reconnect</button><button id="roomLeave" type="button">Leave game</button></div>
     <div class="joinqr" id="joinQR">
       <canvas id="qrCanvas" width="10" height="10" aria-label="QR code to join this game"></canvas>
       <p>Scan with a phone's camera to join this game. Every player can show or share this.</p>
       <button id="shareLink" type="button">Share the join link</button>
       <small>Anyone with this QR code or link can join and read the game's messages, so only share it with players.</small>
     </div>
-    <div class="note" id="roomNote" aria-live="polite"></div>
+    <div class="netwarn" id="roomNote" aria-live="polite"></div>
     <table class="tbl" id="roomTable"></table>
     <div class="clash" id="roomClash" hidden></div>
     <div id="hostBox" hidden>
@@ -977,7 +990,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
       </div>
     </div>
     <p class="setup" id="setupText" hidden></p>
-    <button id="roomLeave" type="button">Leave game</button>
+    <button class="pri" id="joinNow" type="button" hidden>Join the game now</button>
   </div>
 </section>
 
@@ -1003,6 +1016,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
     <div class="shotfx" id="shotfx"></div>
     <div class="hud" id="hud" aria-hidden="true"></div>
     <div class="locktag" id="lockTag" aria-live="polite"></div>
+    <div class="netbar" id="netBar" hidden aria-live="polite"></div>
     <div class="gametimer" id="gameTimer" hidden aria-label="Time left"></div>
     <div class="zoomtag" id="zoomTag" hidden aria-live="polite"></div>
     <div class="floorfx" id="floorfx" hidden role="alert">⬇ POINT AT THE FLOOR ⬇<span>Keep holding the button to reload</span></div>
@@ -1013,6 +1027,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
     <button id="tabChat" type="button" aria-pressed="false" disabled title="Messages work in games with other players"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Chat<span class="badge" id="msgBadge" hidden></span></button>
     <button id="tabMap" type="button" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Map</button>
     <button id="tabFeed" type="button" class="on" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Feed</button>
+    <button id="tabLeave" type="button" title="Leave this game"><svg viewBox="0 0 24 24"><path d="M14 4H6v16h8M10 12h10M17 8l4 4-4 4"/></svg>Leave</button>
   </nav>
   <aside class="side">
     <div class="ctrl">
@@ -1518,7 +1533,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261224-1500';         // build stamp; version.json on the site holds the newest one
+const VERSION = '20261224-1600';         // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -1542,7 +1557,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('pt-' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('pt-' + k, JSON.stringify(v)); } catch (e) { } }
 };
-const me = { name: store.get('name', ''), player: store.get('player', 1), given: 0, taken: 0, lives: LIVES, safeUntil: 0, ammo: GUNS.blaster.ammo };
+const me = { name: store.get('name', ''), player: store.get('player', 1), given: 0, taken: 0, hb: {}, lives: LIVES, safeUntil: 0, ammo: GUNS.blaster.ammo };
 $('player').innerHTML = Array.from({ length: N }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
 $('player').value = String(me.player);
 $('name').value = me.name;
@@ -1565,7 +1580,7 @@ function beep(freqs, dur, type) {
     });
   } catch (e) { }
 }
-function buzz(p) { try { navigator.vibrate && navigator.vibrate(p); } catch (e) { } }
+function buzz(p) { try { if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate(p); } catch (e) { } }   // phones only buzz after the first tap (e.g. after going straight back in)
 let wake = null;
 async function keepAwake() { try { wake = await navigator.wakeLock.request('screen'); } catch (e) { } }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !$('game').hidden) keepAwake(); });
@@ -1597,6 +1612,7 @@ function renderRoster() {
     const num = document.createElement('div'); num.className = 'num ' + teamOf(r.player); num.textContent = r.player;
     const who = document.createElement('div'); who.textContent = r.name || 'Player ' + r.player;
     if (k === myKey) { const s = document.createElement('small'); s.textContent = '  (you)'; who.append(s); }
+    if (role === 'online' && quiet(k)) { row.classList.add('lost'); const s = document.createElement('small'); s.className = 'lostnote'; s.textContent = ` no signal for ${quietFor(k)} s`; who.append(document.createElement('br'), s); }
     if (role === 'online' && r.v !== VERSION) { const s = document.createElement('small'); s.className = 'oldv'; s.textContent = r.v > VERSION ? ' newer version: update this phone' : ' old version: reload the game'; who.append(document.createElement('br'), s); }
     const sc = document.createElement('div'); sc.className = 'sc';
     sc.innerHTML = (role === 'online' ? (r.lives > 0 ? `<span class="hearts">${'♥'.repeat(r.lives)}</span>` : '<span class="outtag">OUT</span>') + '<br>' : '')
@@ -1619,14 +1635,30 @@ let role = null, client = null, base = '', myKey = 'self', code = '', entered = 
 // whether a game is on, and the score. The host counts the hits, so every phone shows the same score.
 let setup = null, tally = null, curGame = '', shownResults = '', hostGone = false;
 const seenAt = new Map(); // key -> when we last heard from that phone
-function cleanRecord(d) { const l = int(d.lives, 0, 9); return { name: txt(d.name, 20), player: int(d.player, 1, N) || 1, given: int(d.given, 0, 1e6) || 0, taken: int(d.taken, 0, 1e6) || 0, lives: l === null ? LIVES : l, v: txt(d.v, 20) }; }
-function myRecord() { return { name: me.name, player: me.player, given: me.given, taken: me.taken, lives: me.lives, v: VERSION }; }
+// Weak signal: a phone that goes quiet (the server dropped it, or 40 s with no "still here") stays on the list, greyed
+// out with "no signal", for 2 minutes before it's dropped. Pressing Leave removes it at once (a "bye" message).
+const QUIET_MS = 40000, GONE_MS = 120000;
+function quiet(k) {   // (while this phone itself has no signal it can't tell, so nobody is marked)
+  const r = roster.get(k); if (k === myKey || !r || role !== 'online' || !client || !client.connected) return false;
+  return !!r.lost || Date.now() - (seenAt.get(k) || 0) > QUIET_MS;
+}
+function quietFor(k) { const r = roster.get(k); const t = r && r.lost ? Math.min(r.lost, seenAt.get(k) || r.lost) : (seenAt.get(k) || Date.now()); return Math.round((Date.now() - t) / 1000); }
+const liveCount = () => [...roster.keys()].filter(k => !quiet(k)).length;
+function cleanRecord(d) {
+  const l = int(d.lives, 0, 9), hb = {};
+  if (d.hb && typeof d.hb === 'object') for (const k in d.hb) { const p = int(Number(k), 1, N), n = int(d.hb[k], 1, 1e4); if (p && n) hb[p] = n; }
+  return { name: txt(d.name, 20), player: int(d.player, 1, N) || 1, given: int(d.given, 0, 1e6) || 0, taken: int(d.taken, 0, 1e6) || 0, lives: l === null ? LIVES : l, v: txt(d.v, 20), g: txt(d.g, 16), hb };
+}
+// hb: the hits that cost me a life in this game (g), by shooter. My phone decides those, so the host's phone uses them
+// to catch up on any it missed while it had no signal.
+function myRecord() { return { name: me.name, player: me.player, given: me.given, taken: me.taken, lives: me.lives, v: VERSION, g: playing() ? curGame : '', hb: playing() ? me.hb : {} }; }
 function setNet(on, s) { $('gstat').textContent = s; $('gstat').style.opacity = on ? 1 : 0.7; }
 function netStatus() {
   renderRoom();
   if (role === 'solo') return setNet(true, 'Just you');
-  if (!client || !client.connected) return setNet(false, 'Reconnecting…');
-  setNet(true, `${roster.size} player${roster.size === 1 ? '' : 's'} here`);
+  if (!client || !client.connected) return setNet(false, 'No signal · reconnecting…');
+  const live = liveCount(), off = roster.size - live;
+  setNet(true, `${live} player${live === 1 ? '' : 's'} here` + (off ? ` · ${off} no signal` : ''));
 }
 function handleMsg(topic, buf) {
   const str = buf.toString();
@@ -1656,13 +1688,22 @@ function handleMsg(topic, buf) {
   }
   if (topic.startsWith(base + '/player/')) {
     const key = txt(topic.slice(base.length + 8), 40);
-    if (!str) { roster.delete(key); seenAt.delete(key); }
-    else { try { roster.set(key, cleanRecord(JSON.parse(str))); seenAt.set(key, Date.now()); } catch (e) { } }
+    if (key === myKey) { if (str) { lastEcho = Date.now(); if (playing()) hostCatchUp({ player: me.player, g: curGame, hb: me.hb }); } else shareMe(); return; }   // my own record (empty: the server dropped me earlier)
+    if (!str) { const r = roster.get(key); if (r && !r.lost) r.lost = Date.now(); }
+    else {
+      let rec; try { rec = cleanRecord(JSON.parse(str)); } catch (e) { return; }
+      for (const [k2, r2] of roster) if (k2 !== key && k2 !== myKey && r2.player === rec.player && quiet(k2)) { roster.delete(k2); seenAt.delete(k2); }   // the same player back with a new connection
+      roster.set(key, rec); seenAt.set(key, Date.now());
+      hostCatchUp(rec);
+    }
     renderRoster(); netStatus(); return;
   }
   if (topic === base + '/ev') {
     let d; try { d = JSON.parse(str); } catch (e) { return; }
-    if (!d || !['hit', 'ack', 'qr', 'ff', 'pos', 'sp', 'msg', 'mr', 'mc'].includes(d.t)) return;
+    if (!d || !['hit', 'ack', 'qr', 'ff', 'pos', 'sp', 'msg', 'mr', 'mc', 'bye', 'join', 'need'].includes(d.t)) return;
+    if (d.t === 'bye') { const k = txt(d.k, 40); if (k && k !== myKey && roster.delete(k)) { seenAt.delete(k); renderRoster(); netStatus(); } return; }
+    if (d.t === 'join') { onJoinAsk(int(d.p, 1, N), txt(d.name, 20)); return; }
+    if (d.t === 'need') { if (isHost() && Date.now() - (handleMsg.needAt || 0) > 2000) { handleMsg.needAt = Date.now(); publishSetup(); } return; }
     if (d.t === 'msg') { onChatMsg(d); return; }
     if (d.t === 'mr') { onReceipt(d); return; }
     if (d.t === 'mc') { onCancel(d); return; }
@@ -1679,14 +1720,64 @@ function handleMsg(topic, buf) {
     }
     if (d.t === 'ff') { const a = int(d.shooter, 1, N), b = int(d.target, 1, N); if (a && b) addFeed(`${cap(label(a))} shot their teammate ${label(b)}!`); return; }
     const m = { t: d.t, g: txt(d.g, 16), shot: txt(d.shot, 16), shooter: int(d.shooter, 1, N), target: int(d.target, 1, N),
-      status: ['hit', 'safe', 'out', 'team', 'off', 'paused'].includes(d.status) ? d.status : 'old', lives: int(d.lives, 0, 9) || 0 };
+      status: ['hit', 'safe', 'out', 'team', 'off', 'paused', 'late'].includes(d.status) ? d.status : 'old', lives: int(d.lives, 0, 9) || 0,
+      at: typeof d.at === 'number' && isFinite(d.at) ? d.at : 0, n: int(d.n, 1, 1e4) || 0 };
     if (m.shooter && m.target && m.shot) onEvent(m);
   }
 }
-function send(msg, qos) { if (client && client.connected) pub(base + '/ev', JSON.stringify(msg), { qos: qos === 0 ? 0 : 1 }); }
+// Messages that matter (hits, replies to hits, chat, pick-ups) wait in the outbox while there's no signal and go when it
+// comes back; each stays until the server confirms it. Positions are just dropped (they'd be out of date).
+// A shot more than HIT_LATE old doesn't count (the target's phone answers "late").
+const HIT_LATE = 15000, outbox = [];
+function sendKept(topic, str, hit) { outbox.push({ topic, str, hit, at: Date.now(), busy: false }); if (outbox.length > 100) outbox.shift(); flushOut(); }
+function flushOut() {
+  if (!client || !client.connected) return;
+  const now = Date.now();
+  for (let i = outbox.length - 1; i >= 0; i--) if (outbox[i].hit && now - outbox[i].at > HIT_LATE) outbox.splice(i, 1);
+  const cl = client;
+  for (const e of outbox) if (!e.busy) {
+    e.busy = true; e.sent = now;
+    pub(e.topic, e.str, { qos: 1 }, err => { if (cl !== client) return; if (err) { e.busy = false; return; } const i = outbox.indexOf(e); if (i >= 0) outbox.splice(i, 1); });
+  }
+}
+function send(msg, qos, keep) {
+  if (!client) return;
+  const q = qos === 0 ? 0 : 1;
+  if (keep === undefined ? q === 1 : keep) sendKept(base + '/ev', JSON.stringify(msg), msg.t === 'hit');
+  else if (client.connected) pub(base + '/ev', JSON.stringify(msg), { qos: q });
+}
 function shareMe() {
   if (role === 'solo' || !client) { roster = new Map([['self', myRecord()]]); renderRoster(); return; }
+  saveState();
   if (client.connected) pub(base + '/player/' + myKey, JSON.stringify(myRecord()), { retain: true });
+}
+// ---------- coming back after a reload, or the browser closing the page ----------
+// While in an online game, this phone keeps which game it's in (pt-active) and its lives, ammo and kills for the current
+// game (pt-state). Opening the game again goes straight back in as the same player. Leave forgets the game.
+const ACTIVE_MS = 3 * 3600e3;
+function saveActive() { try { localStorage.setItem('pt-active', JSON.stringify({ c: code, k: keyText, me: myKey, sv: $('server').value, at: Date.now() })); } catch (e) { } }
+function readActive() {
+  let a = null; try { a = JSON.parse(localStorage.getItem('pt-active') || 'null'); } catch (e) { }
+  if (!a || !/^[A-Z0-9]{4}$/.test(a.c) || !/^[A-Za-z0-9_-]{22}$/.test(a.k) || !/^p[a-z0-9]{4,12}$/.test(a.me) || !(Date.now() - a.at < ACTIVE_MS)) return null;
+  return a;
+}
+function forgetActive() { try { localStorage.removeItem('pt-active'); } catch (e) { } }
+function saveState() {
+  if (!playing()) return;
+  const sig = [curGame, me.lives, me.ammo, me.given, me.taken, JSON.stringify(me.hb)].join();
+  if (sig === saveState.sig && Date.now() - saveState.at < 60000) return;
+  saveState.sig = sig; saveState.at = Date.now();
+  try { localStorage.setItem('pt-state', JSON.stringify({ g: curGame, lives: me.lives, ammo: me.ammo, given: me.given, taken: me.taken, hb: me.hb, at: Date.now() })); } catch (e) { }
+}
+function loadState(g) {   // what this phone had in game g (read before the game screen resets it)
+  let d = null; try { d = JSON.parse(localStorage.getItem('pt-state') || 'null'); } catch (e) { }
+  return d && d.g === g && Date.now() - d.at < ACTIVE_MS ? d : null;
+}
+function restoreState(d) {   // straight after startMatch: carry on with the lives, ammo and kills this phone had in this game
+  if (!d || d.g !== curGame) return false;
+  me.lives = int(d.lives, 0, 9) ?? LIVES; me.ammo = int(d.ammo, 0, gun.ammo) ?? gun.ammo; me.given = int(d.given, 0, 1e6) || 0; me.taken = int(d.taken, 0, 1e6) || 0;
+  me.hb = {}; if (d.hb && typeof d.hb === 'object') for (const k in d.hb) { const p = int(Number(k), 1, N), n = int(d.hb[k], 1, 1e4); if (p && n) me.hb[p] = n; }
+  shareMe(); updateFire(); return true;
 }
 // ---------- secret key: every game message is scrambled (AES-GCM) ----------
 // The host's phone makes a random 128-bit key. It only travels in the join QR code / link, after the #, which is
@@ -1803,52 +1894,110 @@ $('forget').onclick = () => {
 
 function newCode() { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 4; i++) s += a[Math.floor(Math.random() * a.length)]; return s; }
 function lobbyError(s) { $('lobErr').hidden = !s; $('lobErr').textContent = s || ''; }
-async function connectGame(c, host, secret) {
+async function connectGame(c, host, secret, keyHint) {
   if (!window.crypto || !crypto.subtle) { lobbyError('This browser can\u2019t scramble game messages. Open the game in Chrome or Safari, at its https:// address.'); return; }
   try { await useKey(secret); } catch (e) { lobbyError('That QR code or link looks damaged. Scan the host\u2019s QR code again.'); return; }
   try { sessionStorage.setItem('pt-gk-' + c, secret); } catch (e) { }
   code = c; base = 'montypud/phonetag/' + code; entered = false;
   let k = null; try { k = sessionStorage.getItem('pt-key-' + code); } catch (e) { }
+  if (!k && keyHint) k = keyHint;      // coming back after the browser closed the page: the same player as before
   myKey = /^p[a-z0-9]{4,12}$/.test(k || '') ? k : 'p' + Math.random().toString(36).slice(2, 10);
   try { sessionStorage.setItem('pt-key-' + code, myKey); } catch (e) { }
-  setup = null; tally = null; curGame = ''; shownResults = ''; hostGone = false;
+  setup = null; tally = null; curGame = ''; shownResults = ''; hostGone = false; outbox.length = 0;
   if (host) {
     const mode = MODES[store.get('mode', 'team')] ? store.get('mode', 'team') : 'team';
     setup = { host: myKey, hostName: me.name, state: 'lobby', mode, target: int(store.get('target-' + mode, DEFAULT_TARGET[mode]), 1, 99) || DEFAULT_TARGET[mode],
       teams: {}, id: '', players: [], hits: [], winner: '', ended: 'win', pause: null, resumed: '', minutes: int(store.get('minutes', 10), 0, 60) ?? 10, ends: 0, v: VERSION };
   }
   const url = BROKERS[$('server').value] || BROKERS.emqx;
-  lobbyError(''); $('lobNote').textContent = 'Connecting…';
+  lobbyError(''); joining(true, keyHint ? 'Going back to your game…' : 'Connecting…');
   try {
     client = mqtt.connect(url, {
       clientId: 'phonetag-' + myKey, clean: true, keepalive: 20, reconnectPeriod: 2000, connectTimeout: 8000,
       will: { topic: base + '/player/' + myKey, payload: '', retain: true, qos: 0 }
     });
-  } catch (e) { lobbyError('Could not start the connection: ' + (e && e.message || e)); return; }
-  const giveUp = setTimeout(() => {
-    if (entered) return;
-    try { client.end(true); } catch (e) { } client = null;
-    $('lobNote').textContent = '';
-    lobbyError('Could not reach the game server. Check the internet connection, or open "Trouble connecting?" below and try the other server (everyone must pick the same one).');
-  }, 12000);
+  } catch (e) { joining(false); lobbyError('Could not start the connection: ' + (e && e.message || e)); return; }
+  // no giving up on a weak signal: keep trying, with a Cancel button, and a hint after a while
+  const slow = setTimeout(() => { if (!entered && client) $('lobNote').textContent = 'Still trying to reach the game server. Weak signal? Keep waiting, or press Cancel. If it never connects, open “Trouble connecting?” below and try the other server (everyone must pick the same one).'; }, 12000);
+  lastIn = Date.now(); lastEcho = 0; probeAt = 0;
   client.on('connect', () => {
+    lastIn = Date.now(); probeAt = Date.now();
     client.subscribe(base + '/#', { qos: 1 });
     shareMe();
     if (isHost()) publishSetup();
-    if (!entered) { clearTimeout(giveUp); entered = true; role = 'online'; $('lobNote').textContent = ''; enterRoom(); }
-    netStatus();
+    if (!entered) { clearTimeout(slow); entered = true; role = 'online'; joining(false); enterRoom(); }
+    saveActive(); flushOut();
+    netStatus(); showNet();
   });
-  client.on('message', (t, buf) => { const raw = buf.toString(); inQ = inQ.then(() => unseal(t, raw)).then(m => { if (m !== null) handleMsg(t, m); }).catch(() => { }); });
-  client.on('reconnect', netStatus);
-  client.on('offline', netStatus);
-  client.on('close', netStatus);
-  clearInterval(beat); beat = setInterval(shareMe, 15000);          // "still here"
-  clearInterval(prune); prune = setInterval(() => {                 // drop phones that went quiet without saying goodbye
-    const now = Date.now(); let ch = false;
-    for (const [k, t] of seenAt) if (k !== myKey && now - t > 50000) { roster.delete(k); seenAt.delete(k); ch = true; }
-    if (ch) { renderRoster(); netStatus(); }
+  client.on('message', (t, buf) => { lastIn = Date.now(); const raw = buf.toString(); inQ = inQ.then(() => unseal(t, raw)).then(m => { if (m !== null) handleMsg(t, m); }).catch(() => { }); });
+  client.on('reconnect', () => { netStatus(); showNet(); });
+  client.on('offline', () => { netStatus(); showNet(); });
+  client.on('close', () => { outbox.forEach(e => { e.busy = false; }); netStatus(); showNet(); });
+  client.on('error', () => { });
+  clearInterval(beat); beat = setInterval(() => { shareMe(); if (isHost()) publishSetup(); }, 15000);   // "still here"; the host also re-sends the set-up, for phones that missed it
+  clearInterval(prune); prune = setInterval(() => {                 // grey out quiet phones, drop them after 2 minutes
+    const now = Date.now(); let sig = '';
+    for (const [k, r] of roster) {
+      if (k === myKey) continue;
+      if (now - (r.lost || seenAt.get(k) || now) > GONE_MS || now - (seenAt.get(k) || 0) > GONE_MS) { roster.delete(k); seenAt.delete(k); sig += 'x'; }
+      else sig += k + (quiet(k) ? '0' : '1');
+    }
+    if (sig !== prune.sig) { prune.sig = sig; renderRoster(); netStatus(); }
+    else if ([...roster.keys()].some(quiet)) { roomKey = ''; renderRoom(); renderRoster(); }   // the "no signal for 40 s" counts go up
+    askSetup();
   }, 10000);
+  clearInterval(dog); dog = setInterval(watchdog, 3000);
 }
+// The connection can look fine while nothing gets through (weak signal). Every phone hears its own "still here" back
+// every 15 s, so if nothing at all has arrived for 35 s, or 8 s after a check, it starts a fresh connection.
+let lastIn = 0, lastEcho = 0, probeAt = 0, dog = null;
+function watchdog() {
+  if (!client || role !== 'online') return;
+  const now = Date.now();
+  if (client.connected && (now - lastIn > 35000 || (probeAt && lastEcho < probeAt && lastIn < probeAt && now - probeAt > 8000)
+    || outbox.some(e => e.busy && now - e.sent > 6000))) freshConnection();
+  showNet(); flushOut();
+}
+function probe() { if (client && client.connected) { probeAt = Date.now(); shareMe(); } }
+function freshConnection() {
+  if (!client) return;
+  probeAt = 0; lastIn = Date.now();
+  try { if (client.connected) { if (client.stream) client.stream.destroy(); } else client.reconnect(); } catch (e) { }
+}
+// back from the screen being off or another app, or the phone getting a signal back: check the connection straight away
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && client && role === 'online') client.connected ? probe() : freshConnection(); });
+window.addEventListener('online', () => { if (client && role === 'online') client.connected ? probe() : freshConnection(); });
+// "No signal" bar on the camera view and in the lobby (after 2 s, so a quick blip doesn't flash it)
+let offSince = 0;
+function showNet() {
+  const off = role === 'online' && !!client && !client.connected;
+  if (!off) offSince = 0; else if (!offSince) offSince = Date.now();
+  const show = off && Date.now() - offSince > 2000, wait = outbox.length;
+  const t = show ? 'No signal · trying again' + (wait ? ` · ${wait} waiting to send` : '') : '';
+  $('netBar').hidden = !show; $('netBar').textContent = t;
+  $('roomNote').textContent = show ? 'No signal: trying to reconnect. You can also press Reconnect.' : '';
+}
+setInterval(showNet, 1000);
+// lobby: a phone that can't see the game set-up or its team asks the host's phone to send it again
+function askSetup() {
+  if (!client || !client.connected || role !== 'online' || isHost() || $('room').hidden) return;
+  const st = setup;
+  if (!st || (st.mode === 'team' && st.state !== 'playing' && !st.teams[me.player])) { send({ t: 'need' }, 0); shareMe(); }
+}
+function joining(on, note) {   // while connecting, only Cancel shows
+  $('cancelJoin').hidden = !on;
+  const found = !!pendingJoin;
+  $('join').hidden = on || !found; $('forget').hidden = on || !found;
+  $('host').hidden = on || found; $('orLine').hidden = on || found; $('scanJoin').hidden = on || found;
+  $('solo').hidden = !!on;
+  $('lobNote').textContent = on ? note : '';
+}
+$('cancelJoin').onclick = () => {
+  const cl = client; client = null; entered = false; role = null;
+  try { cl && cl.end(true); } catch (e) { }
+  clearInterval(beat); clearInterval(prune); clearInterval(dog);
+  forgetActive(); joining(false); lobbyError('');
+};
 function ready(dir) {
   if (!me.name.trim()) { lobbyError('Type your name first.'); $('name').focus(); return false; }
   lobbyError(''); unlockAudio(); askTilt(); goFull(dir); return true;
@@ -1908,6 +2057,8 @@ $('join').onclick = () => {
 $('solo').onclick = () => { if (ready('any')) { role = 'solo'; client = null; startGPS(); enterGame(); } };
 function leaveGame() {
   if (isHost() && client && client.connected) pub(base + '/setup', '', { retain: true, qos: 1 });   // close the game
+  if (client && client.connected) pub(base + '/ev', JSON.stringify({ t: 'bye', k: myKey }), { qos: 0 });   // others take me off their lists at once
+  forgetActive(); outbox.length = 0; clearInterval(dog); clearInterval(joinAsk.t); joinAsk.on = false;
   try { sessionStorage.removeItem('pt-key-' + code); sessionStorage.removeItem('pt-gk-' + code); } catch (e) { }
   setup = null; tally = null; curGame = ''; shownResults = ''; hostGone = false;
   stopGPS(); showTab('feed'); clearMsgs(); paused = null; $('pausefx').hidden = true;
@@ -1920,6 +2071,19 @@ function leaveGame() {
 }
 $('leave').onclick = leaveGame;
 $('roomLeave').onclick = leaveGame;
+// the Leave button on the game screen: asks first, as a tap by mistake would take you out of the game
+$('tabLeave').onclick = () => {
+  if (role === 'online') {
+    const q = isHost() ? 'You’re the host: leaving ends this game for everyone. Leave?' : 'Leave this game? You can join again by scanning the host’s QR code.';
+    if (!confirm(q)) return;
+  }
+  leaveGame();
+};
+$('roomReconnect').onclick = () => {
+  if (!client) return;
+  roomKey = ''; $('roomNote').textContent = 'Reconnecting…';
+  freshConnection(); setTimeout(() => { askSetup(); probe(); }, 2500);
+};
 $('resLeave').onclick = leaveGame;
 try { const sv = store.get('server', 'emqx'); if (BROKERS[sv]) $('server').value = sv; } catch (e) { }
 $('server').addEventListener('change', () => store.set('server', $('server').value));
@@ -1928,9 +2092,11 @@ $('server').addEventListener('change', () => store.set('server', $('server').val
 // The target's phone decides: a normal hit costs a life; a player who was hit in the last 3 seconds is safe;
 // a player with no lives left is out. It answers every shot, and everyone shows the answer in their feed.
 const pending = {}; // my shots waiting for the target's phone to answer
+const answered = new Map(); // shots at me I've answered: shot -> my answer
 function onEvent(m) {
   if (m.t === 'hit') {
     if (pending[m.shot] || m.target !== me.player) return; // my own shot coming back, or not aimed at me
+    if (answered.has(m.shot)) { send(answered.get(m.shot)); return; }   // the same shot again (sent twice on a weak signal): same answer
     if (!playing() || m.g !== curGame) { send({ t: 'ack', g: m.g, shot: m.shot, shooter: m.shooter, target: m.target, status: 'off', lives: me.lives }); return; }
     const now = Date.now();
     let status = 'hit';
@@ -1938,8 +2104,9 @@ function onEvent(m) {
     else if (teamMate(m.shooter)) status = 'team';
     else if (me.lives <= 0) status = 'out';
     else if (now < me.safeUntil) status = 'safe';
+    if (status === 'hit' && m.at && now - m.at > HIT_LATE) status = 'late';   // it took too long to arrive (no signal)
     if (status === 'hit') {
-      me.lives--; me.taken++; me.safeUntil = now + SAFE_MS; shareMe(); updateFire();
+      me.lives--; me.taken++; me.hb[m.shooter] = (me.hb[m.shooter] || 0) + 1; me.safeUntil = now + SAFE_MS; shareMe(); updateFire();
       $('hitTitle').textContent = me.lives > 0 ? 'HIT!' : 'OUT!';
       $('hitBy').textContent = 'by ' + label(m.shooter);
       $('hitLives').textContent = me.lives > 0 ? `${me.lives} ${me.lives === 1 ? 'life' : 'lives'} left · safe for 3 seconds` : 'No lives left. Scan a lives QR code to get back in.';
@@ -1949,21 +2116,25 @@ function onEvent(m) {
       buzz(me.lives > 0 ? [300, 100, 300] : [600, 150, 600]); beep(me.lives > 0 ? [300, 180, 120] : [300, 200, 140, 90], 0.16);
       clearTimeout(onEvent.t); onEvent.t = setTimeout(() => { $('hitfx').hidden = true; }, SAFE_MS);
     }
-    send({ t: 'ack', g: m.g, shot: m.shot, shooter: m.shooter, target: m.target, status, lives: me.lives });
+    const ack = { t: 'ack', g: m.g, shot: m.shot, shooter: m.shooter, target: m.target, status, lives: me.lives };
+    if (status === 'hit') ack.n = me.hb[m.shooter];   // my running total of hits by this shooter: the host keeps the larger count, so nothing counts twice
+    answered.set(m.shot, ack); if (answered.size > 200) answered.delete(answered.keys().next().value);
+    send(ack);
   } else if (m.t === 'ack') {
     hostCount(m);
     // everyone's feed
     if (m.status === 'team') addFeed(`${cap(label(m.shooter))} shot their teammate ${label(m.target)}!`);
-    else if (m.status !== 'off' && m.status !== 'paused') addFeed(m.status === 'old' ? `${cap(label(m.shooter))} hit ${label(m.target)} (their phone needs updating)`
+    else if (m.status !== 'off' && m.status !== 'paused' && m.status !== 'late') addFeed(m.status === 'old' ? `${cap(label(m.shooter))} hit ${label(m.target)} (their phone needs updating)`
       : m.status === 'hit' ? `${cap(label(m.shooter))} hit ${label(m.target)}` + (m.lives > 0 ? ` (${m.lives} left)` : '. OUT!')
       : m.status === 'safe' ? `${cap(label(m.shooter))} hit ${label(m.target)}, who was still safe`
       : `${cap(label(m.shooter))} hit ${label(m.target)}, who is already out`);
     const p = pending[m.shot];
     if (!p || m.shooter !== me.player || m.target !== p.target) return;
-    clearTimeout(p.timer); delete pending[m.shot];
+    clearTimeout(p.timer); clearTimeout(p.t1); delete pending[m.shot];
     const a = $('ack');
     if (m.status === 'team') { friendly(m.target); return; }
     if (m.status === 'paused') { verdict('miss', 'Game paused', 'That shot didn\u2019t count: the game is paused.'); return; }
+    if (m.status === 'late') { verdict('miss', 'Too late', 'That shot took too long to get through (no signal), so it didn\u2019t count.'); return; }
     if (m.status === 'off') { verdict('miss', `${cap(label(m.target))} isn't in this game`, $('detail').textContent); return; }
     if (m.status === 'old') {
       verdict('miss', `Hit ${cap(label(m.target))}`, $('detail').textContent);
@@ -2017,7 +2188,7 @@ function fireState() {
   return 'ok';
 }
 function updateFire() {
-  const st = fireState(), b = $('fire');
+  const st = fireState(), b = $('fire'); saveState();
   $('lives').textContent = role === 'online' ? (me.lives > 0 ? '♥'.repeat(me.lives) : 'OUT') : '';
   renderAmmo();
   if (reloading) return;                     // the reload animation owns the button
@@ -2488,9 +2659,21 @@ function shootAt(id, unitPx, ms, photo) {
   if (role === 'online') {
     if (teamMate(id)) { friendly(id); send({ t: 'ff', g: curGame, shooter: me.player, target: id }); return; }
     const shot = Math.random().toString(36).slice(2, 10), a = $('ack');
-    a.className = 'ack wait'; a.textContent = `Telling ${label(id)}'s phone…`;
-    pending[shot] = { target: id, photo, timer: setTimeout(() => { delete pending[shot]; a.className = 'ack wait'; a.textContent = `No reply. Is anyone in this game wearing band ${id}?`; }, 5000) };
-    send({ t: 'hit', g: curGame, shot, shooter: me.player, target: id });
+    const online = !!(client && client.connected);
+    a.className = 'ack wait'; a.textContent = online ? `Telling ${label(id)}'s phone…` : `No signal. The hit will be sent if the signal comes back within ${HIT_LATE / 1000} seconds.`;
+    const noSig = () => quiet([...roster].find(([, r]) => r.player === id)?.[0]);
+    pending[shot] = { target: id, photo,
+      t1: setTimeout(() => {      // after 5 s: still waiting (a weak signal can take a while)
+        if (!pending[shot]) return; a.className = 'ack wait';
+        a.textContent = !(client && client.connected) ? `No signal. The hit will be sent if the signal comes back soon.`
+          : noSig() ? `${cap(label(id))}'s phone has no signal at the moment. Still trying…` : 'No reply yet. Still trying…';
+      }, 5000),
+      timer: setTimeout(() => {   // a hit can't count after HIT_LATE: give up
+        delete pending[shot]; a.className = 'ack wait';
+        a.textContent = !(client && client.connected) ? `No signal, so the hit didn't reach ${label(id)}'s phone.`
+          : noSig() ? `No reply: ${label(id)}'s phone has no signal.` : `No reply. Is anyone in this game wearing band ${id}?`;
+      }, HIT_LATE + 3000) };
+    send({ t: 'hit', g: curGame, shot, shooter: me.player, target: id, at: Date.now() });
   } else addFeed(`Practice: read band ${id}`);
 }
 
@@ -2613,7 +2796,7 @@ $('ver').textContent = 'Version ' + VERSION;
 
 // ---------- screens ----------
 function enterGame() {
-  me.given = 0; me.taken = 0; me.lives = LIVES; me.safeUntil = 0; me.ammo = gun.ammo; reloadMsg(''); shareMe();
+  me.given = 0; me.taken = 0; me.hb = {}; me.lives = LIVES; me.safeUntil = 0; me.ammo = gun.ammo; reloadMsg(''); shareMe();
   $('chartBox').hidden = role !== 'solo'; $('chartMode').checked = false; $('chartSet').hidden = true; $('chartOut').innerHTML = '';
   $('lobby').hidden = true; $('room').hidden = true; $('results').hidden = true; $('game').hidden = false; window.scrollTo(0, 0);
   $('gcode').textContent = role === 'solo' ? 'Practice' : (setup && MODES[setup.mode]) || 'Online game';
@@ -2662,6 +2845,7 @@ function afterSetup() {
   if (st.state === 'playing' && st.id !== curGame && st.players.some(x => x[0] === me.player) && role === 'online') startMatch();
   else if (st.state === 'over' && st.id && st.id === curGame && shownResults !== st.id) showResults();
   else if (st.state === 'lobby' && !$('game').hidden) showRoom();
+  noteJoiners();
   if (playing()) {                 // the host's set-up says whether the game is paused (it also covers phones that missed a message)
     if (st.pause && (!paused || paused.id !== st.pause.id)) startPause(st.pause.id, st.pause.by);
     else if (!st.pause && paused && st.resumed === paused.id) endPause(paused.id);
@@ -2700,9 +2884,9 @@ function renderRoom(force) {
   const rows = [...roster.entries()].sort((a, b) => a[1].player - b[1].player);
   const count = {}; rows.forEach(([, r]) => { count[r.player] = (count[r.player] || 0) + 1; });
   const dup = Object.keys(count).filter(p => count[p] > 1);
-  const hostHere = !!st && roster.has(st.host);
+  const hostHere = !!st && roster.has(st.host) && !quiet(st.host);
   // only rebuild when something shown has changed, so an open drop-down isn't closed under the host's finger
-  const key = JSON.stringify([rows.map(([k, r]) => [k, r.name, r.player, r.v]), st, host, hostHere, hostGone, !!(client && client.connected)]);
+  const key = JSON.stringify([rows.map(([k, r]) => [k, r.name, r.player, r.v, quiet(k)]), st, host, hostHere, hostGone, !!(client && client.connected), !!joinAsk.on]);
   if (!force && key === roomKey) return;
   roomKey = key;
   $('roomTitle').textContent = 'Lobby';
@@ -2720,7 +2904,10 @@ function renderRoom(force) {
     if (team) tc = edit
       ? `<td><select data-band="${r.player}" aria-label="Team for band ${r.player}">${Object.keys(TEAMS).map(x => `<option value="${x}"${x === t ? ' selected' : ''}>${TEAMS[x]}</option>`).join('')}</select></td>`
       : `<td>${t ? `<span class="tag ${t}">${TEAMS[t]}</span>` : '<small>none yet</small>'}</td>`;
-    h += `<tr class="${k === myKey ? 'me' : ''}"><td><div class="num ${t}">${r.player}</div></td><td>${esc(r.name || 'Player ' + r.player)}${notes.length ? ` <small>(${notes.join(', ')})</small>` : ''}${warn}</td>${tc}</tr>`;
+    const q = quiet(k);
+    if (q) warn += `<br><small class="lostnote">no signal for ${quietFor(k)} s</small>`;
+    const dot = k === myKey ? '' : `<span class="sig${q ? ' off' : ''}" title="${q ? 'No signal' : 'Connected'}"></span>`;
+    h += `<tr class="${k === myKey ? 'me' : ''}${q ? ' lost' : ''}"><td><div class="num ${t}">${r.player}</div></td><td>${dot}${esc(r.name || 'Player ' + r.player)}${notes.length ? ` <small>(${notes.join(', ')})</small>` : ''}${warn}</td>${tc}</tr>`;
   });
   $('roomTable').innerHTML = h;
   $('roomTable').querySelectorAll('select[data-band]').forEach(sel => sel.addEventListener('change', () => {
@@ -2750,12 +2937,14 @@ function renderRoom(force) {
     const goal = (st.mode === 'team' ? `the first team to <b>${st.target}</b> kills wins` : `the first player to <b>${st.target}</b> kills wins`)
       + (st.minutes ? `, or the most kills after <b>${minText(st.minutes)}</b>.` : '.');
     const mine = st.mode === 'team' && st.teams[me.player] ? ` You’re on <span class="tag ${st.teams[me.player]}">${TEAMS[st.teams[me.player]]}</span>.` : '';
-    if (st.state === 'playing') t = 'A game is on now. You can play in the next one.';
+    if (st.state === 'playing') t = joinAsk.on ? 'Asking the host’s phone to let you in…' + (hostHere ? '' : ' (it has no signal at the moment, so this may take a while)') : 'A game is on now. Press “Join the game now” to play in it.';
     else t = `<b>${MODES[st.mode]}</b>: ${goal}${mine} Waiting for ${who} to start the game.`;
     if (!hostHere) t += ` <br><span class="oldv">${st.hostName ? esc(st.hostName) + '’s' : 'The host’s'} phone isn’t connected at the moment.</span>`;
   }
   $('setupText').hidden = !t; $('setupText').innerHTML = t;
-  $('roomNote').textContent = client && client.connected ? '' : 'Reconnecting…';
+  const canJoin = !!st && !host && st.state === 'playing' && !st.players.some(x => x[0] === me.player);
+  $('joinNow').hidden = !canJoin; $('joinNow').disabled = !!joinAsk.on; $('joinNow').textContent = joinAsk.on ? 'Asking…' : 'Join the game now';
+  showNet();
 }
 $('mode').addEventListener('change', () => {
   if (!isHost()) return;
@@ -2831,7 +3020,25 @@ function hostCount(m) {
   if (m.status !== 'hit' || tally.seen.has(m.shot)) return;
   if (setup.mode === 'team' && setup.teams[m.shooter] && setup.teams[m.shooter] === setup.teams[m.target]) return;
   tally.seen.add(m.shot);
-  const k = m.shooter + '-' + m.target; tally.hits.set(k, (tally.hits.get(k) || 0) + 1);
+  const k = m.shooter + '-' + m.target, had = tally.hits.get(k) || 0;
+  if (m.n && m.n <= had) return;          // already counted (from the target's "still here" record)
+  tally.hits.set(k, m.n || had + 1);
+  const hits = [...tally.hits].map(([kk, n]) => { const [a, b] = kk.split('-').map(Number); return [a, b, n]; });
+  const next = Object.assign({}, setup, { hits });
+  const w = winnerOf(next);
+  if (w) Object.assign(next, { state: 'over', winner: w, ended: 'win' });
+  hostSet(next);
+}
+// host: a player's record says how many times each shooter hit them in this game; count any hits the host missed
+function hostCatchUp(rec) {
+  if (!isHost() || !setup || setup.state !== 'playing' || !tally || tally.id !== setup.id || rec.g !== setup.id) return;
+  let ch = false;
+  for (const s in rec.hb) {
+    const a = +s, b = rec.player;
+    if (setup.mode === 'team' && setup.teams[a] && setup.teams[a] === setup.teams[b]) continue;
+    const k = a + '-' + b; if (rec.hb[s] > (tally.hits.get(k) || 0)) { tally.hits.set(k, rec.hb[s]); ch = true; }
+  }
+  if (!ch) return;
   const hits = [...tally.hits].map(([kk, n]) => { const [a, b] = kk.split('-').map(Number); return [a, b, n]; });
   const next = Object.assign({}, setup, { hits });
   const w = winnerOf(next);
@@ -2857,15 +3064,46 @@ $('endGame').onclick = () => {
   hostSet(Object.assign({}, setup, { state: 'over', winner: leaderOf(setup), ended: 'host' }));
 };
 function startMatch() {
+  const saved = loadState(setup.id);
   curGame = setup.id; seen.clear();
-  Object.keys(pending).forEach(k => { clearTimeout(pending[k].timer); delete pending[k]; });
+  Object.keys(pending).forEach(k => { clearTimeout(pending[k].timer); clearTimeout(pending[k].t1); delete pending[k]; });
   enterGame();
   const st = setup;
   addFeed((st.mode === 'team' ? `Game on! ${MODES.team}: the first team to ${st.target} kills wins` : `Game on! ${MODES.ffa}: the first to ${st.target} kills wins`)
     + (st.ends ? `, or the most kills when the ${minText(st.minutes)} are up.` : '.'));
-  timerWarned = 0;
+  timerWarned = 0; inGame = new Set(st.players.map(x => x[0]));
   if (st.mode === 'team' && st.teams[me.player]) addFeed(`You’re on the ${TEAMS[st.teams[me.player]]} team.`);
+  if (restoreState(saved)) addFeed(`Back in the game: ${me.lives} ${me.lives === 1 ? 'life' : 'lives'} and ${me.ammo} rounds, as before.`);
+  else saveState();
+  joinAsk.on = false; clearInterval(joinAsk.t);
   buzz([200, 100, 200]); beep([523, 659, 784], 0.1);
+}
+// ---------- joining a game that has already started ----------
+// A player in the lobby while a game is on presses "Join the game now". Their phone asks the host's phone (again every
+// 5 s until it's in, as a weak signal can lose the request); the host adds their band, on the smaller team.
+let inGame = new Set();
+function joinAsk() {
+  joinAsk.on = true; renderRoom(true);
+  const ask = () => { if (!setup || setup.state !== 'playing' || setup.players.some(x => x[0] === me.player)) { clearInterval(joinAsk.t); return; } send({ t: 'join', p: me.player, name: me.name }, 0); };
+  ask(); clearInterval(joinAsk.t); joinAsk.t = setInterval(ask, 5000);
+}
+$('joinNow').onclick = joinAsk;
+function onJoinAsk(p, name) {
+  if (!p || !isHost() || !setup || setup.state !== 'playing' || setup.players.some(x => x[0] === p)) return;
+  const teams = Object.assign({}, setup.teams);
+  if (setup.mode === 'team' && !teams[p]) {
+    const n = { A: 0, B: 0 }; setup.players.forEach(([q]) => { if (teams[q]) n[teams[q]]++; });
+    teams[p] = n.A <= n.B ? 'A' : 'B';
+  }
+  const players = setup.players.concat([[p, name || nameOf(p)]]).sort((a, b) => a[0] - b[0]);
+  hostSet(Object.assign({}, setup, { players, teams }));
+}
+function noteJoiners() {   // everyone's feed: who joined the game after it started
+  if (!playing()) return;
+  for (const [p, n] of setup.players) if (!inGame.has(p)) {
+    inGame.add(p);
+    if (p !== me.player) addFeed(`${n || 'Player ' + p} (band ${p}) joined the game` + (setup.mode === 'team' && setup.teams[p] ? ` on the ${TEAMS[setup.teams[p]]} team.` : '.'));
+  }
 }
 // shooting someone on your own team: a warning, not a hit
 function friendly(id) {
@@ -2963,7 +3201,7 @@ function sendPos() {
   if (!playing() || !gpsFresh()) return;
   send(withHeading({ t: 'pos', g: curGame, p: me.player, lat: r6(myPos.lat), lon: r6(myPos.lon), l: me.lives }), 0);   // every 3 s (Alec: keep traffic down)
 }
-function revealShot() { if (playing() && gpsFresh()) send(withHeading({ t: 'sp', g: curGame, p: me.player, lat: r6(myPos.lat), lon: r6(myPos.lon) })); }
+function revealShot() { if (playing() && gpsFresh()) send(withHeading({ t: 'sp', g: curGame, p: me.player, lat: r6(myPos.lat), lon: r6(myPos.lon) }), 1, false); }
 // ---------- which way the back camera points (compass) ----------
 // From the phone's orientation: Android Chrome's deviceorientationabsolute (alpha from north), or on iPhones the
 // compass heading. The back camera looks along the phone's -z axis; its direction across the ground is the heading,
@@ -3589,6 +3827,16 @@ $('pauseRestart').onclick = () => {
 function hideToast() { clearTimeout(showToast.t); $('msgToast').hidden = true; }
 $('msgToast').addEventListener('click', () => { hideToast(); showTab('chat'); chatPane('read'); });
 
+// opened again after a reload or the browser closing the page, while in an online game: go straight back in
+(function () {
+  const a = readActive();
+  if (!a || (pendingJoin && pendingJoin.code !== a.c)) { forgetActive(); return; }   // a newer join link wins
+  if (!me.name.trim()) return;
+  if (BROKERS[a.sv]) $('server').value = a.sv;
+  connectGame(a.c, false, a.k, a.me);
+})();
+// sound and (on iPhones) tilt readings need a tap; after going straight back in there wasn't one yet
+document.addEventListener('pointerdown', function firstTap() { unlockAudio(); askTilt(); document.removeEventListener('pointerdown', firstTap, true); }, true);
 $('backRoom').onclick = () => {
   if (isHost() && setup && setup.state !== 'playing') hostSet(Object.assign({}, setup, { state: 'lobby', id: '', players: [], hits: [], winner: '', ended: 'win', pause: null, resumed: '' }));
   showRoom();
