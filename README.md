@@ -56,7 +56,8 @@ Play at https://montypud.github.io/phone-tag/ once GitHub Pages is switched on f
 
 ## Game rules so far
 - Lobby: after starting or joining a game, everyone waits in the lobby, which lists each player's band number and name. Whoever pressed "Start a new game" is the host.
-- The host picks a game type, sets the kills needed to win, and presses "Start the game". Every hit that costs a life counts as a kill.
+- The host picks a game type, sets the kills needed to win and a game length (No time limit, or 2 minutes to 1 hour; 10 minutes by default), and presses "Start the game". Every hit that costs a life counts as a kill.
+- The game ends when someone reaches the kills or when the time runs out, whichever comes first. When time runs out, the most kills wins (a draw if level), and the results say "Time ran out". During the game the time left shows faintly in the top-left corner of the camera view; it turns red for the last minute, with a "One minute left!" line in the feed and beeps for the last 10 seconds. While the game is paused (someone genuinely hurt) the clock stops, showing ⏸, and carries on from there after the restart. The host's phone keeps the time and ends the game.
   - Team vs team: the host puts each player on Red or Blue. The first team to reach the kills wins. Shooting someone on your own team doesn't count, and brings up a "You shot your friend! Are you really their friend?" warning.
   - Free for all: the first player to reach the kills wins.
 - The host's phone keeps the score, so every phone shows the same one. The host can also end a game early.

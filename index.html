@@ -146,6 +146,8 @@ html:has(#game:not([hidden])),body:has(#game:not([hidden])){overflow:hidden;over
 .view svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .hud{position:absolute;left:0;right:0;bottom:0;padding:10px 14px;background:linear-gradient(transparent,rgb(0 0 0/.75));font:700 26px/1.1 "Barlow Condensed",sans-serif;color:#fff;pointer-events:none}
 .hud.hit{color:#5ee08f}.hud:empty{display:none}
+.gametimer{position:absolute;top:max(8px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));z-index:2;padding:2px 10px;border-radius:8px;background:rgb(0 0 0/.35);color:rgb(255 255 255/.8);font:700 26px/1.1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums;pointer-events:none;text-shadow:0 1px 2px rgb(0 0 0/.6)}
+.gametimer.low{color:rgb(255 110 110/.9)}.gametimer.paused{color:rgb(255 210 80/.85)}
 .locktag{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:#1f9d55;color:#fff;font:700 18px "Barlow Condensed",sans-serif;padding:4px 12px;border-radius:8px;pointer-events:none;white-space:nowrap}.locktag:empty{display:none}
 #shutter{width:auto;flex:1;min-height:44px}
 .camerr{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--mute)}
@@ -951,6 +953,8 @@ svg.leaflet-image-layer.leaflet-interactive path {
         <p class="note" id="modeHelp" style="margin:0"></p>
         <label><span id="targetLabel">Kills a team needs to win</span><input id="target" type="number" inputmode="numeric" enterkeyhint="done" min="1" max="99" value="10"></label>
         <p class="note" style="margin:0">Every hit that costs a life counts as a kill.</p>
+        <label>Game length<select id="minutes"><option value="0">No time limit</option><option value="2">2 minutes</option><option value="3">3 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="20">20 minutes</option><option value="30">30 minutes</option><option value="45">45 minutes</option><option value="60">1 hour</option></select></label>
+        <p class="note" style="margin:0" id="minutesHelp"></p>
         <button class="pri" id="start" type="button">Start the game</button>
         <div class="err" id="startErr" hidden></div>
       </div>
@@ -982,6 +986,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
     <div class="shotfx" id="shotfx"></div>
     <div class="hud" id="hud" aria-hidden="true"></div>
     <div class="locktag" id="lockTag" aria-live="polite"></div>
+    <div class="gametimer" id="gameTimer" hidden aria-label="Time left"></div>
     <div class="floorfx" id="floorfx" hidden role="alert">⬇ POINT AT THE FLOOR ⬇<span>Keep holding the button to reload</span></div>
     <div class="msgtoast" id="msgToast" hidden role="alert"></div>
     <div class="pausefx" id="pausefx" hidden role="alert"><b>GAME PAUSED</b><span id="pauseWhy"></span><span id="pauseHow"></span><button id="pauseRestart" type="button" class="pri" hidden>Send the restart message</button></div>
@@ -1496,7 +1501,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261223-2028';         // build stamp; version.json on the site holds the newest one
+const VERSION = '20261224-1100';         // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -1778,7 +1783,7 @@ async function connectGame(c, host, secret) {
   if (host) {
     const mode = MODES[store.get('mode', 'team')] ? store.get('mode', 'team') : 'team';
     setup = { host: myKey, hostName: me.name, state: 'lobby', mode, target: int(store.get('target-' + mode, DEFAULT_TARGET[mode]), 1, 99) || DEFAULT_TARGET[mode],
-      teams: {}, id: '', players: [], hits: [], winner: '', ended: 'win', pause: null, resumed: '', v: VERSION };
+      teams: {}, id: '', players: [], hits: [], winner: '', ended: 'win', pause: null, resumed: '', minutes: int(store.get('minutes', 10), 0, 60) ?? 10, ends: 0, v: VERSION };
   }
   const url = BROKERS[$('server').value] || BROKERS.emqx;
   lobbyError(''); $('lobNote').textContent = 'Connecting…';
@@ -2536,8 +2541,9 @@ function cleanSetup(d) {
   if (!d || typeof d !== 'object') return null;
   const st = { host: txt(d.host, 40), hostName: txt(d.hostName, 20), state: ['lobby', 'playing', 'over'].includes(d.state) ? d.state : 'lobby',
     mode: MODES[d.mode] ? d.mode : 'team', target: int(d.target, 1, 99) || 10, teams: {}, id: txt(d.id, 16),
-    players: [], hits: [], winner: '', ended: d.ended === 'host' ? 'host' : 'win', pause: null, resumed: txt(d.resumed, 16), v: txt(d.v, 20) };
-  if (d.pause && typeof d.pause === 'object') { const id = txt(d.pause.id, 16), by = int(d.pause.by, 1, N); if (id && by) st.pause = { id, by }; }
+    players: [], hits: [], winner: '', ended: ['host', 'time'].includes(d.ended) ? d.ended : 'win', pause: null, resumed: txt(d.resumed, 16),
+    minutes: int(d.minutes, 0, 60) || 0, ends: typeof d.ends === 'number' && isFinite(d.ends) && d.ends > 0 ? d.ends : 0, v: txt(d.v, 20) };
+  if (d.pause && typeof d.pause === 'object') { const id = txt(d.pause.id, 16), by = int(d.pause.by, 1, N), at = typeof d.pause.at === 'number' && isFinite(d.pause.at) ? d.pause.at : 0; if (id && by) st.pause = { id, by, at }; }
   if (d.teams && typeof d.teams === 'object') for (const k in d.teams) { const p = int(Number(k), 1, N); if (p && TEAMS[d.teams[k]]) st.teams[p] = d.teams[k]; }
   if (Array.isArray(d.players)) d.players.slice(0, 40).forEach(x => { const p = Array.isArray(x) && int(x[0], 1, N); if (p && !st.players.some(y => y[0] === p)) st.players.push([p, txt(x[1], 20)]); });
   if (Array.isArray(d.hits)) d.hits.slice(0, N * N).forEach(x => { if (!Array.isArray(x)) return; const a = int(x[0], 1, N), b = int(x[1], 1, N), n = int(x[2], 1, 1e4); if (a && b && n) st.hits.push([a, b, n]); });
@@ -2632,6 +2638,8 @@ function renderRoom(force) {
     $('mode').value = st.mode;
     if (document.activeElement !== $('target')) $('target').value = st.target;
     $('targetLabel').textContent = st.mode === 'team' ? 'Kills a team needs to win' : 'Kills a player needs to win';
+    if (document.activeElement !== $('minutes')) $('minutes').value = String(st.minutes || 0);
+    $('minutesHelp').textContent = st.minutes ? `The game ends at ${st.target} kills or after ${minText(st.minutes)}, whichever comes first. Then the most kills wins.` : 'The game only ends when someone reaches the kills (or you end it).';
     $('modeHelp').textContent = st.mode === 'team'
       ? 'Choose each player’s team in the table. Shooting someone on your own team doesn’t count.'
       : 'Everyone against everyone. The first player to reach the kills wins.';
@@ -2642,7 +2650,8 @@ function renderRoom(force) {
     : rows.length <= 1 ? 'Waiting for the host. Nobody else is here yet: if this goes on, scan the host\u2019s QR code again.' : 'Waiting for the host to set up the game.';
   else if (!host) {
     const who = st.hostName ? `${esc(st.hostName)} (the host)` : 'the host';
-    const goal = st.mode === 'team' ? `the first team to <b>${st.target}</b> kills wins.` : `the first player to <b>${st.target}</b> kills wins.`;
+    const goal = (st.mode === 'team' ? `the first team to <b>${st.target}</b> kills wins` : `the first player to <b>${st.target}</b> kills wins`)
+      + (st.minutes ? `, or the most kills after <b>${minText(st.minutes)}</b>.` : '.');
     const mine = st.mode === 'team' && st.teams[me.player] ? ` You’re on <span class="tag ${st.teams[me.player]}">${TEAMS[st.teams[me.player]]}</span>.` : '';
     if (st.state === 'playing') t = 'A game is on now. You can play in the next one.';
     else t = `<b>${MODES[st.mode]}</b>: ${goal}${mine} Waiting for ${who} to start the game.`;
@@ -2666,6 +2675,13 @@ $('target').addEventListener('input', () => {
   clearTimeout(renderRoom.t); renderRoom.t = setTimeout(() => { publishSetup(); renderRoom(true); }, 400);
 });
 $('target').addEventListener('change', () => { if (isHost()) $('target').value = setup.target; });
+$('minutes').addEventListener('change', () => {
+  const v = int(Number($('minutes').value), 0, 60);
+  if (!isHost() || v === null) return;
+  setup.minutes = v; store.set('minutes', v);
+  publishSetup(); renderRoom(true);
+});
+const minText = m => m >= 60 ? (m === 60 ? '1 hour' : `${m / 60} hours`) : `${m} minute${m === 1 ? '' : 's'}`;
 // the keyboard goes away when you press its Go/Done key, and whenever the game starts
 function hideKeyboard() { const a = document.activeElement; if (a && (a.tagName === 'INPUT' || a.tagName === 'SELECT' || a.tagName === 'TEXTAREA')) a.blur(); }
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') { e.preventDefault(); e.target.blur(); } }, true);
@@ -2692,7 +2708,8 @@ $('start').onclick = () => {
   const players = [...roster.values()].map(r => [r.player, r.name]).sort((a, b) => a[0] - b[0]);
   const id = Math.random().toString(36).slice(2, 10);
   tally = { id, seen: new Set(), hits: new Map() };
-  hostSet(Object.assign({}, setup, { state: 'playing', id, players, hits: [], winner: '', ended: 'win', pause: null, resumed: '', hostName: me.name, v: VERSION }));
+  hostSet(Object.assign({}, setup, { state: 'playing', id, players, hits: [], winner: '', ended: 'win', pause: null, resumed: '', hostName: me.name,
+    ends: setup.minutes ? Date.now() + setup.minutes * 60000 : 0, v: VERSION }));
 };
 
 // ---------- scores ----------
@@ -2747,7 +2764,9 @@ function startMatch() {
   Object.keys(pending).forEach(k => { clearTimeout(pending[k].timer); delete pending[k]; });
   enterGame();
   const st = setup;
-  addFeed(st.mode === 'team' ? `Game on! ${MODES.team}: the first team to ${st.target} kills wins.` : `Game on! ${MODES.ffa}: the first to ${st.target} kills wins.`);
+  addFeed((st.mode === 'team' ? `Game on! ${MODES.team}: the first team to ${st.target} kills wins` : `Game on! ${MODES.ffa}: the first to ${st.target} kills wins`)
+    + (st.ends ? `, or the most kills when the ${minText(st.minutes)} are up.` : '.'));
+  timerWarned = 0;
   if (st.mode === 'team' && st.teams[me.player]) addFeed(`You’re on the ${TEAMS[st.teams[me.player]]} team.`);
   buzz([200, 100, 200]); beep([523, 659, 784], 0.1);
 }
@@ -2760,6 +2779,29 @@ function friendly(id) {
 }
 $('friendfx').addEventListener('click', () => { $('friendfx').hidden = true; });
 
+// ---------- the game clock ----------
+// The host sets a game length; the game ends at the kills or when time runs out, whichever comes first.
+// The end time is the host's clock (phones' clocks agree to about a second). The host's phone ends the game;
+// while the game is paused the clock stops, and the restart moves the end on by the time paused.
+let timerWarned = 0;
+function timeLeft() {
+  if (!playing() || !setup.ends) return null;
+  const at = paused ? ((setup.pause && setup.pause.id === paused.id && setup.pause.at) || paused.localAt || Date.now()) : Date.now();
+  return Math.max(0, setup.ends - at);
+}
+const clock = ms => { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+setInterval(() => {
+  const el = $('gameTimer'), left = timeLeft();
+  if (left === null || $('game').hidden) { el.hidden = true; return; }
+  el.hidden = false;
+  el.textContent = (paused ? '\u23f8 ' : '') + clock(left);
+  el.classList.toggle('paused', !!paused); el.classList.toggle('low', !paused && left <= 60000);
+  if (!paused && left <= 60000 && left > 0 && timerWarned < 1 && setup.minutes > 1) { timerWarned = 1; addFeed('One minute left!'); buzz([150, 80, 150]); beep([880, 880], 0.08); }
+  if (!paused && left <= 10000 && left > 0) { const s = Math.ceil(left / 1000); if (s !== timerWarned - 100) { timerWarned = 100 + s; beep([s <= 3 ? 1047 : 784], 0.05); } }
+  // the host ends the game when time runs out: the most kills wins (a draw if level)
+  if (left <= 0 && !paused && isHost() && setup.state === 'playing') hostSet(Object.assign({}, setup, { state: 'over', winner: leaderOf(setup), ended: 'time' }));
+}, 250);
+
 // ---------- results ----------
 function showResults() {
   const st = setup; shownResults = st.id;
@@ -2771,11 +2813,11 @@ function showResults() {
   if (team) {
     const sc = `${TEAMS.A} ${teamScore(st, 'A')} – ${TEAMS.B} ${teamScore(st, 'B')}`;
     title = w ? `${TEAMS[w]} team wins!` : 'It’s a draw';
-    sub = sc + (st.ended === 'host' ? '. The host ended the game.' : '.') + (w && inIt && mine ? (mine === w ? ' Your team won!' : ' Your team lost this time.') : '');
+    sub = sc + (st.ended === 'host' ? '. The host ended the game.' : st.ended === 'time' ? '. Time ran out.' : '.') + (w && inIt && mine ? (mine === w ? ' Your team won!' : ' Your team lost this time.') : '');
   } else {
     const p = +w;
     title = p ? (p === me.player ? 'You win!' : `${nameIn(st, p)} wins!`) : 'It’s a draw';
-    sub = st.ended === 'host' ? 'The host ended the game.' : `First to ${st.target} kills.`;
+    sub = st.ended === 'host' ? 'The host ended the game.' : st.ended === 'time' ? 'Time ran out: the most kills wins.' : `First to ${st.target} kills.`;
   }
   $('winTitle').textContent = title; $('winSub').textContent = sub;
   $('resHead').className = 'lob' + (team && w ? ' ' + w : '');
@@ -3373,9 +3415,9 @@ function showToast(m) {
 // that missed the message, or reloads, pauses too. The host's restart message (and set-up) carries the pause's id.
 function startPause(id, by) {
   if (!canChat() || (setup && setup.resumed && setup.resumed === id)) return;
-  if (isHost() && !(setup.pause && setup.pause.id === id)) { hostSet(Object.assign({}, setup, { pause: { id, by } })); return; }   // comes back here via afterSetup
+  if (isHost() && !(setup.pause && setup.pause.id === id)) { hostSet(Object.assign({}, setup, { pause: { id, by, at: Date.now() } })); return; }   // comes back here via afterSetup
   if (paused && paused.id === id) return;
-  paused = { id, by };
+  paused = { id, by, localAt: Date.now() };   // the game clock stops while paused
   cancelReload(''); setLock(null);
   addFeed(`Game paused: ${by === me.player ? 'you said you\u2019re' : plabel(by) + ' is'} genuinely hurt. ${practising() ? 'Practice: restart it with the restart message.' : 'Only the host can restart it.'}`);
   showPause(); updateFire();
@@ -3392,7 +3434,10 @@ function showPause() {
 }
 function endPause(id) {
   if (!paused || paused.id !== id) return;
-  if (isHost() && setup.pause) { hostSet(Object.assign({}, setup, { pause: null, resumed: id })); return; }   // comes back here via afterSetup
+  if (isHost() && setup.pause) {   // comes back here via afterSetup; the clock gets back the time spent paused
+    const lost = setup.pause.at ? Math.max(0, Date.now() - setup.pause.at) : 0;
+    hostSet(Object.assign({}, setup, { pause: null, resumed: id, ends: setup.ends ? setup.ends + lost : 0 })); return;
+  }
   paused = null; $('pausefx').hidden = true; updateFire();
   const host = amHost() ? 'You' : (setup && setup.hostName ? setup.hostName + ' (the host)' : 'The host');
   addFeed(`${host} restarted the game. Guns are back on.`);
