@@ -57,16 +57,15 @@ html:has(#game:not([hidden])),body:has(#game:not([hidden])){overflow:hidden;over
 .leaflet-container{font:12px Barlow,sans-serif}
 .leaflet-container .leaflet-control-attribution{font-size:10px;line-height:1.4;padding:0 4px;background:rgb(255 255 255/.75);color:#333;pointer-events:none}
 .mkw{background:none;border:0}
-.mk{width:30px;height:30px;margin:3px;border-radius:50%;display:grid;place-items:center;background:#666;color:#fff;border:2px solid #fff;box-shadow:0 1px 4px rgb(0 0 0/.55);font:700 17px/1 "Barlow Condensed",sans-serif}
+.mk{width:24px;height:24px;margin:2.5px;border-radius:50%;display:grid;place-items:center;background:#666;color:#fff;border:2px solid #fff;box-shadow:0 1px 4px rgb(0 0 0/.55);font:700 14px/1 "Barlow Condensed",sans-serif}
 .mk.A{background:#e3122d}.mk.B{background:#1f6fff}.mk.foe{background:#e3122d}.mk.Y{background:var(--hv);color:#111}
-.mk.me{width:36px;height:36px;margin:0;border:3px solid #fff;outline:3px solid #111;font-size:20px}
+.mk.me{width:29px;height:29px;margin:0;border:2.5px solid #fff;outline:2.5px solid #111;font-size:16px}
 .mk.shot{border-style:dashed}
 .mk{position:relative}
-.mk .cone{position:absolute;left:50%;top:50%;width:92px;height:92px;z-index:-1;pointer-events:none;transform:translate(-50%,-50%);overflow:visible}
-.mk .cone path{fill:rgb(102 102 102/.35);stroke:rgb(0 0 0/.55);stroke-width:2;stroke-linejoin:round}
-.mk.A .cone path,.mk.foe .cone path{fill:rgb(227 18 45/.32)}.mk.B .cone path{fill:rgb(31 111 255/.32)}.mk.Y .cone path{fill:rgb(255 214 10/.45)}
-.mk.me .cone{width:110px;height:110px}.mk.me .cone path{stroke:#111;stroke-width:2.5}
-.mk.dead::after{content:"\1F480";position:absolute;inset:-6px;display:grid;place-items:center;font-size:30px;line-height:1;opacity:.55;pointer-events:none}
+.mk .cone{position:absolute;left:50%;top:50%;width:44px;height:44px;z-index:-1;pointer-events:none;transform:translate(-50%,-50%);overflow:visible}
+.mk .cone path{fill:#111;stroke:#fff;stroke-width:3;stroke-linejoin:round}
+.mk.me .cone{width:54px;height:54px}.mk.small .cone{width:38px;height:38px}
+.mk.dead::after{content:"\1F480";position:absolute;inset:-5px;display:grid;place-items:center;font-size:24px;line-height:1;opacity:.55;pointer-events:none}
 /* messages (the Chat button) */
 .tabs button{position:relative}
 .badge{position:absolute;top:3px;right:3px;min-width:22px;height:22px;padding:0 5px;border-radius:11px;background:#e3122d;color:#fff;border:2px solid #181816;font:700 13px/18px Barlow,sans-serif;letter-spacing:0;text-align:center}
@@ -120,7 +119,7 @@ html:has(#game:not([hidden])),body:has(#game:not([hidden])){overflow:hidden;over
 .mrow .num{width:26px;height:26px;font-size:15px;border-radius:6px;flex:none}
 .mrow b{margin-left:auto;font-weight:600;color:var(--mute);white-space:nowrap}
 .mrow b.d{color:var(--ink)}.mrow b.a{color:var(--ok)}.mrow b.x{color:#ff8a8a}
-.mk.small{width:26px;height:26px;margin:5px;font-size:15px;border-width:2px}
+.mk.small{width:21px;height:21px;margin:4px;font-size:12px;border-width:2px}
 .msgtoast{position:absolute;top:50px;left:10px;right:10px;z-index:3;display:grid;gap:2px;padding:8px 12px;border:2px solid var(--hv);border-radius:12px;background:rgb(0 0 0/.82);color:#fff;font:600 17px/1.2 Barlow,sans-serif;cursor:pointer;animation:picin .2s ease-out}
 .msgtoast small{font-size:13px;color:var(--hv)}
 .msgtoast.hurt{background:#e3122d;border-color:#fff;font:700 24px/1.1 "Barlow Condensed",sans-serif;animation:hurtpulse .8s ease-in-out infinite alternate}
@@ -1533,7 +1532,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261224-1730';         // build stamp; version.json on the site holds the newest one
+const VERSION = '20261224-1740';         // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -3279,9 +3278,9 @@ function initMap() {
 }
 // the street map's tiles, with the credit OpenStreetMap asks for: it must stay visible on every map
 const tiles = () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 22, maxNativeZoom: 19, attribution: '\u00a9 OpenStreetMap' });
-const CONE = '<svg class="cone" viewBox="-50 -50 100 100" aria-hidden="true"><path d="M0,-6 L-21,-45 A46,46 0 0,1 21,-45 Z"/></svg>';   // about 50° wide, pointing up (north) before turning
+const CONE = '<svg class="cone" viewBox="-50 -50 100 100" aria-hidden="true"><path d="M0,-49 L12.5,-25 L-12.5,-25 Z"/></svg>';   // a small black triangle just outside the circle, pointing up (north) before turning
 const mkHtml = (p, cls, cone) => `<div class="mk ${cls}">${p}${cone ? CONE : ''}</div>`;
-const mkIcon = (p, cls, cone) => L.divIcon({ className: 'mkw', html: mkHtml(p, cls, cone), iconSize: [36, 36], iconAnchor: [18, 18] });
+const mkIcon = (p, cls, cone) => L.divIcon({ className: 'mkw', html: mkHtml(p, cls, cone), iconSize: [29, 29], iconAnchor: [14.5, 14.5] });
 function turnCone(m, h) { const el = m.getElement(), c = el && el.querySelector('.cone'); if (c && h !== null && h !== undefined) c.style.transform = `translate(-50%,-50%) rotate(${Math.round(h)}deg)`; }
 // put the players' markers on a map (the main map, or the one for picking a place in a message)
 function syncMarkers(map, marks, pts) {
@@ -3340,7 +3339,7 @@ function mapNote(pts) {
   else t = 'You (yellow). Other players show for 10 s when they fire.';
   if (ackedPoints().length) t += ' Acknowledged messages show too.';
   if (refills.size) t += ' Green hearts are refill points.';
-  if (pts && pts.some(q => q.h !== null && q.h !== undefined)) t += ' Cones show which way each camera is pointing.';
+  if (pts && pts.some(q => q.h !== null && q.h !== undefined)) t += ' The black pointers show which way each camera is pointing.';
   else if (gpsFresh() && myHeading() === null) t += ' (This phone isn\u2019t giving a compass direction yet.)';
   const acc = gpsFresh() ? ` GPS \u00b1${Math.round(myPos.acc)} m.` : '';
   $('mapNote').textContent = t + acc;
