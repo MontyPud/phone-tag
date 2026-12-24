@@ -146,6 +146,9 @@ html:has(#game:not([hidden])),body:has(#game:not([hidden])){overflow:hidden;over
 .view svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .hud{position:absolute;left:0;right:0;bottom:0;padding:10px 14px;background:linear-gradient(transparent,rgb(0 0 0/.75));font:700 26px/1.1 "Barlow Condensed",sans-serif;color:#fff;pointer-events:none}
 .hud.hit{color:#5ee08f}.hud:empty{display:none}
+.rf{width:34px;height:34px;margin:1px;border-radius:50%;background:#1f9d55;border:3px solid #fff;box-shadow:0 1px 4px rgb(0 0 0/.5);color:#fff;display:grid;place-items:center;font:700 15px/1 "Barlow Condensed",sans-serif;position:relative}
+.rf b{font-size:16px;line-height:1;position:absolute;top:0;left:0;right:0;text-align:center;color:#ff5a6e;text-shadow:0 0 2px #fff}
+.rf span{margin-top:11px}
 .gametimer{position:absolute;top:max(8px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));z-index:2;padding:2px 10px;border-radius:8px;background:rgb(0 0 0/.35);color:rgb(255 255 255/.8);font:700 26px/1.1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums;pointer-events:none;text-shadow:0 1px 2px rgb(0 0 0/.6)}
 .gametimer.low{color:rgb(255 110 110/.9)}.gametimer.paused{color:rgb(255 210 80/.85)}
 .locktag{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:#1f9d55;color:#fff;font:700 18px "Barlow Condensed",sans-serif;padding:4px 12px;border-radius:8px;pointer-events:none;white-space:nowrap}.locktag:empty{display:none}
@@ -1501,11 +1504,16 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261224-1100';         // build stamp; version.json on the site holds the newest one
+const VERSION = '20261224-1130';         // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
+// pick-up QR codes (keep in step with the design doc's QR code register). Refill cards are numbered so each one
+// has its own place on the map; the original unnumbered card still works.
+const REFILL_MAX = 9;
 const QR_CODES = { 'PT:REFILL-LIVES': 'Refill lives' };
+for (let i = 1; i <= REFILL_MAX; i++) QR_CODES['PT:REFILL-LIVES-' + i] = 'Refill lives';
+const refillNo = code => { const m = /^PT:REFILL-LIVES(?:-(\d+))?$/.exec(code); return m ? (m[1] ? +m[1] : 0) : -1; };   // 0: the unnumbered card
 // Game types the host can pick in the lobby. More can be added later.
 const MODES = { team: 'Team vs team', ffa: 'Free for all' };
 const TEAMS = { A: 'Red', B: 'Blue' };
@@ -1627,6 +1635,11 @@ function handleMsg(topic, buf) {
     return;
   }
   if (str.length > 2000) return;
+  if (topic.startsWith(base + '/refill/')) {      // where each refill card was last scanned (kept by the server)
+    if (!str) return;
+    try { const d = JSON.parse(str); setRefill(int(d.n, 0, REFILL_MAX), d.lat, d.lon, d.at, int(d.by, 1, N)); } catch (e) { }
+    return;
+  }
   if (topic.startsWith(base + '/player/')) {
     const key = txt(topic.slice(base.length + 8), 40);
     if (!str) { roster.delete(key); seenAt.delete(key); }
@@ -1644,7 +1657,11 @@ function handleMsg(topic, buf) {
       if (p && isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) onPos(p, lat, lon, d.t === 'sp', txt(d.g, 16), d.l === undefined ? null : int(d.l, 0, 9));
       return;
     }
-    if (d.t === 'qr') { const p = int(d.player, 1, N); if (p && QR_CODES[d.code]) onPickup(p, d.code); return; }
+    if (d.t === 'qr') {
+      const p = int(d.player, 1, N); if (!p || !QR_CODES[d.code]) return;
+      onPickup(p, d.code, setRefill(refillNo(d.code), d.lat, d.lon, d.at, p));
+      return;
+    }
     if (d.t === 'ff') { const a = int(d.shooter, 1, N), b = int(d.target, 1, N); if (a && b) addFeed(`${cap(label(a))} shot their teammate ${label(b)}!`); return; }
     const m = { t: d.t, g: txt(d.g, 16), shot: txt(d.shot, 16), shooter: int(d.shooter, 1, N), target: int(d.target, 1, N),
       status: ['hit', 'safe', 'out', 'team', 'off', 'paused'].includes(d.status) ? d.status : 'old', lives: int(d.lives, 0, 9) || 0 };
@@ -1877,6 +1894,7 @@ function leaveGame() {
   try { sessionStorage.removeItem('pt-key-' + code); sessionStorage.removeItem('pt-gk-' + code); } catch (e) { }
   setup = null; tally = null; curGame = ''; shownResults = ''; hostGone = false;
   stopGPS(); showTab('feed'); clearMsgs(); paused = null; $('pausefx').hidden = true;
+  refills.clear(); for (const m of refillMarks.values()) m.remove(); refillMarks.clear(); for (const m of pickRefills.values()) m.remove(); pickRefills.clear();
   $('room').hidden = true; $('results').hidden = true; $('friendfx').hidden = true; $('hitfx').hidden = true;
   clearInterval(beat); clearInterval(prune);
   if (client) { const cl = client; pub(base + '/player/' + myKey, '', { retain: true }, () => { try { cl.end(); } catch (e) { } }); setTimeout(() => { try { cl.end(true); } catch (e) { } }, 1500); }
@@ -1946,9 +1964,33 @@ function onEvent(m) {
   }
 }
 // a pick-up QR code scanned by someone (including me)
-function onPickup(p, code) {
-  if (QR_CODES[code] === 'Refill lives') addFeed(`${cap(label(p))} picked up full lives`);
+function onPickup(p, code, placed) {
+  const n = refillNo(code);
+  if (QR_CODES[code] === 'Refill lives') addFeed(`${cap(label(p))} picked up full lives${n > 0 ? ' at refill point ' + n : ''}${placed ? ' (it\u2019s on the map)' : ''}`);
 }
+// ---------- refill points on the map ----------
+// Scanning a refill card puts it on everyone's map where the scanner's phone is (its GPS). Each numbered card is
+// one point: scanning it somewhere else moves it. Points last for as long as this game's join code (new games too).
+const refills = new Map();   // card number -> { n, lat, lon, at, by }
+function setRefill(n, lat, lon, at, by) {
+  if (n === null || n < 0 || typeof lat !== 'number' || typeof lon !== 'number' || !isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return false;
+  at = typeof at === 'number' && isFinite(at) ? at : Date.now();
+  const old = refills.get(n);
+  if (old && old.at > at) return false;            // an older scan arriving late
+  refills.set(n, { n, lat, lon, at, by: by || 0 });
+  if (tab === 'map' && lmap) drawMap();
+  return true;
+}
+const refillIcon = n => L.divIcon({ className: 'mkw', html: `<div class="rf"><b>\u2665</b><span>${n || ''}</span></div>`, iconSize: [36, 36], iconAnchor: [18, 18] });
+function syncRefills(map, marks) {
+  for (const [n, r] of refills) {
+    let m = marks.get(n);
+    if (!m) { m = L.marker([r.lat, r.lon], { icon: refillIcon(n), interactive: false, keyboard: false, zIndexOffset: -100 }).addTo(map); marks.set(n, m); }
+    else m.setLatLng([r.lat, r.lon]);
+  }
+  for (const [n, m] of marks) if (!refills.has(n)) { m.remove(); marks.delete(n); }
+}
+const refillMarks = new Map(), pickRefills = new Map();
 // can I shoot right now?
 function fireState() {
   if (isPaused()) return 'paused';           // in a game, or practising messages
@@ -2432,12 +2474,16 @@ function useQR(raw) {
     beep([200], 0.1); return;
   }
   if (what === 'Refill lives') {
-    if (role !== 'online') { verdict('hit', 'QR: Refill lives', 'This gives all your lives back during a game.'); beep([660, 990], 0.08); return; }
+    const n = refillNo(code), at = Date.now(), here = gpsFresh() ? { lat: r6(myPos.lat), lon: r6(myPos.lon) } : null;
+    const where = here ? (n > 0 ? ` Refill point ${n} is on the map where you are.` : ' It\u2019s on the map where you are.') : ' No GPS, so it isn\u2019t on the map.';
+    if (here) setRefill(n, here.lat, here.lon, at, me.player);
+    if (role !== 'online') { verdict('hit', n > 0 ? `QR: Refill lives ${n}` : 'QR: Refill lives', 'This gives all your lives back during a game.' + where); beep([660, 990], 0.08); return; }
     me.lives = LIVES; me.safeUntil = 0; shareMe(); updateFire();
-    verdict('hit', 'Lives refilled!', `You have all ${LIVES} lives again.`);
+    verdict('hit', 'Lives refilled!', `You have all ${LIVES} lives again.` + where);
     $('pickfx').hidden = false; buzz([60, 40, 60, 40, 60]); beep([523, 659, 784, 1047], 0.09);
     clearTimeout(useQR.t); useQR.t = setTimeout(() => { $('pickfx').hidden = true; }, 1800);
-    send({ t: 'qr', player: me.player, code });
+    send(Object.assign({ t: 'qr', player: me.player, code, at }, here || {}));
+    if (here && client && client.connected) pub(base + '/refill/' + n, JSON.stringify({ n, lat: here.lat, lon: here.lon, at, by: me.player }), { retain: true, qos: 1 });
   }
 }
 
@@ -2896,6 +2942,7 @@ function zoomPoints(pts) {
   const now = Date.now(), all = pts.slice();
   if (playing()) for (const [, s] of seen) if (now - s.t < POS_GONE) all.push({ lat: s.lat, lon: s.lon });
   for (const q of ackedPoints()) all.push(q);            // messages you acknowledged
+  for (const r of refills.values()) all.push({ lat: r.lat, lon: r.lon });   // refill points
   const c = gpsFresh() ? myPos : pts[0] || all[0];
   if (!c) return all;
   const mLon = 111320 * Math.cos(c.lat * Math.PI / 180), half = MAP_MAX_M / 2;
@@ -2934,7 +2981,7 @@ function drawMap() {
   // my GPS accuracy, as a faint circle
   if (gpsFresh() && myPos.acc) { if (!meAcc) meAcc = L.circle([myPos.lat, myPos.lon], { radius: myPos.acc, stroke: false, fillColor: '#3b82f6', fillOpacity: 0.12, interactive: false }).addTo(lmap); else { meAcc.setLatLng([myPos.lat, myPos.lon]); meAcc.setRadius(myPos.acc); } }
   else if (meAcc) { meAcc.remove(); meAcc = null; }
-  drawAcks();
+  drawAcks(); syncRefills(lmap, refillMarks);
   fitMap(zoomPoints(pts));
   mapNote(pts);
 }
@@ -2968,6 +3015,7 @@ function mapNote(pts) {
   else if (setup.mode === 'team') { const mine = teamOf(me.player), other = mine === 'A' ? 'B' : 'A'; t = `You and your team (${TEAMS[mine] || 'your team'}). ${TEAMS[other]} players show for 10 s when they fire.`; }
   else t = 'You (yellow). Other players show for 10 s when they fire.';
   if (ackedPoints().length) t += ' Acknowledged messages show too.';
+  if (refills.size) t += ' Green hearts are refill points.';
   const acc = gpsFresh() ? ` GPS \u00b1${Math.round(myPos.acc)} m.` : '';
   $('mapNote').textContent = t + acc;
 }
@@ -3157,12 +3205,12 @@ function showPick() {
   if (pickMap) {
     pickMap.invalidateSize();
     const pts = mapPoints();
-    syncMarkers(pickMap, pickMarks, pts); placeTgt();
+    syncMarkers(pickMap, pickMarks, pts); syncRefills(pickMap, pickRefills); placeTgt();
     const z = zoomPoints(pts); if (cPoint) z.push(cPoint);
     if (z.length) pickMap.fitBounds(boxOf(z, 60), { padding: [24, 24], maxZoom: 20, animate: false });
     else if (lmap && fitBox) pickMap.fitBounds([[fitBox.s, fitBox.w], [fitBox.n, fitBox.e]], { animate: false });
     clearInterval(pickTimer);
-    pickTimer = setInterval(() => { if (!$('cStep3').hidden && !$('chatBox').hidden) { syncMarkers(pickMap, pickMarks, mapPoints()); pickNote(); } }, 1000);
+    pickTimer = setInterval(() => { if (!$('cStep3').hidden && !$('chatBox').hidden) { syncMarkers(pickMap, pickMarks, mapPoints()); syncRefills(pickMap, pickRefills); pickNote(); } }, 1000);
   }
   pickNote();
 }
