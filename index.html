@@ -1508,7 +1508,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261224-1400';         // build stamp; version.json on the site holds the newest one
+const VERSION = '20261224-1405';         // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -2915,16 +2915,14 @@ const r6 = v => Math.round(v * 1e6) / 1e6;
 function withHeading(m) { const h = myHeading(); if (h !== null) m.h = Math.round(h) % 360; return m; }
 function sendPos() {
   if (!playing() || !gpsFresh()) return;
-  const m = withHeading({ t: 'pos', g: curGame, p: me.player, lat: r6(myPos.lat), lon: r6(myPos.lon), l: me.lives });
-  posSent = { t: Date.now(), h: m.h === undefined ? null : m.h };
-  send(m, 0);
+  send(withHeading({ t: 'pos', g: curGame, p: me.player, lat: r6(myPos.lat), lon: r6(myPos.lon), l: me.lives }), 0);   // every 3 s (Alec: keep traffic down)
 }
 function revealShot() { if (playing() && gpsFresh()) send(withHeading({ t: 'sp', g: curGame, p: me.player, lat: r6(myPos.lat), lon: r6(myPos.lon) })); }
 // ---------- which way the back camera points (compass) ----------
 // From the phone's orientation: Android Chrome's deviceorientationabsolute (alpha from north), or on iPhones the
 // compass heading. The back camera looks along the phone's -z axis; its direction across the ground is the heading,
 // in degrees clockwise from north. Smoothed, and held while the phone points almost straight up or down.
-let headV = null, posSent = { t: 0, h: null };
+let headV = null;
 const HEAD_FRESH = 3000;
 function camHeading(alpha, beta, gamma) {
   const d = Math.PI / 180, ca = Math.cos(alpha * d), sa = Math.sin(alpha * d), cb = Math.cos(beta * d), sb = Math.sin(beta * d), cg = Math.cos(gamma * d), sg = Math.sin(gamma * d);
@@ -2938,9 +2936,6 @@ function onHeading(alpha, beta, gamma) {
   const now = Date.now();
   if (!headV || now - headV.t > HEAD_FRESH) headV = { x: v.x, y: v.y, t: now };
   else { const k = 0.35, x = headV.x * (1 - k) + v.x * k, y = headV.y * (1 - k) + v.y * k, l = Math.hypot(x, y) || 1; headV = { x: x / l, y: y / l, t: now }; }
-  // turned a lot since the last position went out: send one now (at most once a second)
-  const h = myHeading();
-  if (h !== null && posSent.h !== null && now - posSent.t > 1000 && Math.abs(((h - posSent.h + 540) % 360) - 180) >= 10) sendPos();
 }
 function myHeading() { return headV && Date.now() - headV.t < HEAD_FRESH ? (Math.atan2(headV.x, headV.y) * 180 / Math.PI + 360) % 360 : null; }
 window.addEventListener('deviceorientationabsolute', e => onHeading(e.alpha, e.beta, e.gamma));
