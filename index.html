@@ -144,9 +144,17 @@ html:has(#game:not([hidden])),body:has(#game:not([hidden])){overflow:hidden;over
 .gbar{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
 .gbar b{font:700 22px "Barlow Condensed",sans-serif;color:var(--hv)}.gbar span{font-weight:600;font-size:14px;color:var(--mute)}
 .rmsg{font-weight:600;color:var(--warn);min-height:0}.rmsg:empty{display:none}
-.rotate{display:none;position:fixed;inset:0;z-index:40;background:#121212;color:#fff;place-items:center;text-align:center;font:700 26px "Barlow Condensed",sans-serif;padding:20px}
-@media (orientation:portrait){#game:not([hidden]) .rotate{display:grid}}
-.rotnote{display:block;max-width:420px;margin:16px auto 0;font:500 16px/1.35 system-ui,sans-serif;color:#cfcfcf}
+/* held upright: camera on top, then the panel, Fire and the Chat/Map/Feed bar at the bottom under the thumbs */
+@media (orientation:portrait){
+#game:not([hidden]){grid-template-columns:100%;grid-template-rows:minmax(0,1fr) minmax(0,44%) auto}
+#game .view{grid-row:1}
+#game .side{grid-row:2;padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left);border-top:1px solid var(--line)}
+#game .side .ctrl{order:9;border-bottom:0;border-top:1px solid var(--line);padding:8px 12px}
+#game .fire{width:clamp(140px,40vw,200px);min-height:62px}
+#game .tabs{grid-row:3;flex-direction:row;height:auto;gap:6px;padding:6px max(8px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));border:0;border-top:1px solid var(--line)}
+#game .tabs button{flex:1;min-height:40px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:16px}
+#game .tabs button svg{width:20px;height:20px}
+}
 .view svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .hud{position:absolute;left:0;right:0;bottom:0;padding:10px 14px;background:linear-gradient(transparent,rgb(0 0 0/.75));font:700 26px/1.1 "Barlow Condensed",sans-serif;color:#fff;pointer-events:none}
 .hud.hit{color:#5ee08f}.hud:empty{display:none}
@@ -1067,7 +1075,6 @@ svg.leaflet-image-layer.leaflet-interactive path {
       <div class="foot"><button id="leave" type="button">Leave game</button><button id="endGame" type="button" hidden>End the game now</button></div>
     </div>
   </aside>
-  <div class="rotate" aria-live="polite"><div><svg viewBox="0 0 64 64" width="90" height="90" aria-hidden="true" fill="none" stroke="#ffd60a" stroke-width="4"><rect x="20" y="6" width="24" height="40" rx="4"/><path d="M10 50a26 26 0 0 0 40 8M50 58l2-10-10 2"/></svg><br>Turn your phone sideways to play<small class="rotnote">Won't turn? Switch off the phone's rotation lock (iPhone: swipe down from the top-right corner and tap the padlock).</small><small class="rotnote" id="iosFull" hidden>For full screen on an iPhone: in Safari tap Share, then “Add to Home Screen”, and start Phone Tag from its icon.</small></div></div>
 </section>
 
 <div class="hitfx self" id="selffx" hidden role="alert"><div><b>OI!</b><span>Don't shoot yourself!</span><br><span id="selfWhy" style="font-size:16px"></span></div></div>
@@ -1511,7 +1518,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261224-1415';         // build stamp; version.json on the site holds the newest one
+const VERSION = '20261224-1500';         // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -1846,9 +1853,9 @@ function ready(dir) {
   if (!me.name.trim()) { lobbyError('Type your name first.'); $('name').focus(); return false; }
   lobbyError(''); unlockAudio(); askTilt(); goFull(dir); return true;
 }
-// the game is played sideways; the lobby and results are upright
-const wantOrient = () => $('game').hidden ? 'portrait' : 'landscape';
-// full screen and turned the right way where the phone allows (Android); iPhones show a "turn sideways" message in the game instead
+// the lobby and results are upright; the game turns whichever way the phone is held ('any'), sideways or upright
+const wantOrient = () => $('game').hidden ? 'portrait' : 'any';
+// full screen, and the lobby kept upright, where the phone allows (Android)
 function goFull(dir) {
   dir = dir || wantOrient();
   try {
@@ -1859,6 +1866,8 @@ function goFull(dir) {
 }
 function lockOrient(dir) {
   dir = dir || wantOrient();
+  // in the game the screen follows the phone, so the phone's own rotation lock can hold it one way (handy in a toy gun mount)
+  if (dir === 'any') { try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) { } return; }
   try { if (screen.orientation && screen.orientation.lock && (document.fullscreenElement || installed())) screen.orientation.lock(dir).catch(() => { }); } catch (e) { }
 }
 const installed = () => { try { return matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; } catch (e) { return false; } };
@@ -1896,7 +1905,7 @@ $('join').onclick = () => {
   if (!pendingJoin) { lobbyError('To join, scan the QR code on the host\u2019s screen, or open the join link they share.'); return; }
   if (ready('portrait')) connectGame(pendingJoin.code, false, pendingJoin.key);
 };
-$('solo').onclick = () => { if (ready('landscape')) { role = 'solo'; client = null; startGPS(); enterGame(); } };
+$('solo').onclick = () => { if (ready('any')) { role = 'solo'; client = null; startGPS(); enterGame(); } };
 function leaveGame() {
   if (isHost() && client && client.connected) pub(base + '/setup', '', { retain: true, qos: 1 });   // close the game
   try { sessionStorage.removeItem('pt-key-' + code); sessionStorage.removeItem('pt-gk-' + code); } catch (e) { }
@@ -2226,21 +2235,24 @@ async function applyShutter() {
 }
 $('shutter').addEventListener('change', applyShutter);
 function stopCam() { try { stream && stream.getTracks().forEach(t => t.stop()); } catch (e) { } stream = null; track = null; }
-// the hit zone's half-width and half-height in picture pixels. It always has the screen's shape (wider than tall on a
-// sideways phone), even when the camera hands over an upright picture, as one iPhone did
+// the hit zone's half-width and half-height in picture pixels. It goes the way the screen is held (wider than tall on a
+// sideways phone, taller on an upright one), even when the camera hands over a picture turned the other way, as one iPhone
+// did. The screen, not the camera box, decides, as the box is nearly square when the phone is upright
 function zoneXY(W, H) {
-  const b = $('view').getBoundingClientRect(), land = !(b.width && b.height) || b.width >= b.height;
+  const land = innerWidth >= innerHeight;
   const L = Math.max(W, H), S = Math.min(W, H);
   return land ? [ZONE * L, ZONE * S] : [ZONE * S, ZONE * L];
 }
-// an upright picture on a sideways screen: start the camera again (twice at most per game), so it hands over a sideways one
+// a picture turned the other way from the screen (upright on a sideways phone, or sideways on an upright one): start the
+// camera again (twice at most per game), so it hands over one the right way round. Goes by how the screen is held, as the
+// camera box is nearly square when the phone is upright
 let camFixes = 0, camFixT = 0;
 function checkCamShape() {
   clearTimeout(camFixT);
   camFixT = setTimeout(() => {
     const v = $('video'), b = $('view').getBoundingClientRect();
     if ($('game').hidden || !stream || !v.videoWidth || !b.width || camFixes >= 2) return;
-    if ((b.width > b.height) === (v.videoWidth > v.videoHeight) || v.videoWidth === v.videoHeight) return;
+    if ((innerWidth > innerHeight) === (v.videoWidth > v.videoHeight) || v.videoWidth === v.videoHeight) return;
     camFixes++; stopCam(); startCam();
   }, 1200);
 }
@@ -2612,9 +2624,9 @@ function enterGame() {
   $('tabChat').title = 'Messages';
   if (tab === 'chat' && role !== 'online' && role !== 'solo') showTab('feed');
   verdict('', 'Ready', 'Put the crosshair on a band and fire.');
-  camFixes = 0; $('iosFull').hidden = !(/iPhone|iPod/.test(navigator.userAgent) && !installed());
+  camFixes = 0;
   shareMe(); if (!stream) startCam(); keepAwake(); updateFire(); renderScore();
-  hideKeyboard(); lockOrient('landscape');
+  hideKeyboard(); lockOrient('any');
 }
 
 // ---------- the lobby: players, game type, teams, kills to win ----------
@@ -2789,7 +2801,7 @@ $('start').onclick = () => {
   const err = startProblem();
   $('startErr').hidden = !err; $('startErr').textContent = err;
   if (err) return;
-  unlockAudio(); hideKeyboard(); goFull('landscape');
+  unlockAudio(); hideKeyboard(); goFull('any');
   const players = [...roster.values()].map(r => [r.player, r.name]).sort((a, b) => a[0] - b[0]);
   const id = Math.random().toString(36).slice(2, 10);
   tally = { id, seen: new Set(), hits: new Map() };
