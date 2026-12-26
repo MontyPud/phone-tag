@@ -1501,7 +1501,8 @@ var BandCode = (function () {
       // a real band's stripes run a good way sideways, at least about the band's own height
       // (a band seen close up or zoomed in can be cut off by the edge of the picture: then many agreeing lines will do)
       if (r.kind === 'h') r.strong = r.lines >= TH.hLines && r.lines >= TH.hRival * rival && r.unitPx >= TH.hPx &&
-        (r.span >= TH.hSpan * r.len || (r.span >= 0.6 * r.len && r.lines >= 30));
+        (r.span >= TH.hSpan * r.len || (r.span >= 0.6 * r.len && r.lines >= 30) ||
+         (r.span >= 0.75 * r.len && r.lines >= 16));   // a full-height T-shirt code (stripe unit 14 mm, 200 x 224 mm) is only ~0.8x as wide as tall. Not lower: Alec's patio fence measures 0.67 with 15 lines
       else r.strong = r.lines >= 3 && r.lines >= 2 * rival && r.unitPx >= 2.1 && (r.confirmed >= 1 || r.lines >= 15);
       r.beaten = rival > r.lines;
     });
@@ -1539,7 +1540,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261226-0910';         // build stamp; version.json on the site holds the newest one
+const VERSION = '20261226-1830';         // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.

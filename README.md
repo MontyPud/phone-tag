@@ -88,3 +88,10 @@ Play at https://montypud.github.io/phone-tag/ once GitHub Pages is switched on f
   - Scanning a refill card puts it on everyone's map as a green heart with its number, where the scanner's phone is (GPS). Scanning the same card somewhere else moves its point rather than adding another. With no GPS, the refill still works but the map isn't changed.
   - The points are kept by the message server, so players who join or reload get them, and they stay for later games with the same join QR code. Leaving forgets them. In practice, a scan shows only on your own map.
 - Practice mode has an eye-test chart setting that turns one photo of the chart into a reading range for 50 mm and 80 mm bands.
+
+## Reading the codes and T-shirts
+- A firm read needs 8 or more agreeing scan lines, twice as many as any rival code at the same spot, stripes at least 1.6 px, and the stripes running sideways for at least 1.3× the code's height. Two exceptions: 0.6× with 30+ lines (a band seen close up or cut off by the edge of the picture), and since build 20261226-1830, 0.75× with 16+ lines, for the full-height T-shirt code. It doesn't go lower because a garden fence in Alec's test photos measures 0.67 with 15 lines.
+- Printable T-shirt codes are in print/, made by `print/make_shirt_codes.py`:
+  - Landscape: one code per A4 landscape page (281 × 184 mm).
+  - Portrait: one code per A4 portrait page (200 × 224 mm, stripe unit 14 mm), with the player number underneath.
+  - Each comes as one PDF with all 18 players, 18 separate PDFs, and 300 dpi JPGs.
