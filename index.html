@@ -133,6 +133,11 @@ html:has(#game:not([hidden])),body:has(#game:not([hidden])){overflow:hidden;over
 @keyframes hurtpulse{from{box-shadow:0 0 0 0 rgb(255 255 255/.7)}to{box-shadow:0 0 0 8px rgb(255 255 255/0)}}
 .view{position:relative;background:#000;width:100%;height:100%;min-height:0;overflow:hidden}
 .view video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+/* after Fire: the picture stays still (slightly dimmed) while the shot is checked, at least a second */
+.view #freeze{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+#freeze[hidden],.frztag[hidden]{display:none}
+.frztag{position:absolute;top:46px;left:50%;transform:translateX(-50%);z-index:2;padding:3px 12px;border-radius:8px;background:rgb(0 0 0/.6);color:#fff;font:700 20px "Barlow Condensed",sans-serif;letter-spacing:.06em;pointer-events:none;white-space:nowrap}
+.view.frozen .locktag{visibility:hidden}
 .side{display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0}
 .ctrl{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
 .ammo{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0}
@@ -1010,6 +1015,8 @@ svg.leaflet-image-layer.leaflet-interactive path {
 <section id="game" hidden>
   <div class="view" id="view">
     <video id="video" playsinline muted autoplay></video>
+    <canvas id="freeze" hidden aria-hidden="true"></canvas>
+    <div class="frztag" id="frzTag" hidden>CHECKING…</div>
     <svg id="sight" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
     <div class="camerr" id="camerr" hidden></div>
     <div class="shotfx" id="shotfx"></div>
@@ -1532,7 +1539,7 @@ const GUNS = {
 let gun = GUNS.blaster;
 let ZONE = gun.zone;                    // a hit needs the band within this fraction of the frame from the crosshair
 const CROP = 0.3;                       // only the middle of the frame is read (30% each side of centre)
-const VERSION = '20261224-1740';         // build stamp; version.json on the site holds the newest one
+const VERSION = '20261226-0910';         // build stamp; version.json on the site holds the newest one
 const LIVES = 3;                        // lives at the start of a game
 const SAFE_MS = 3000;                   // after being hit: can't be hit again, and can't shoot, for this long
 // QR codes the game reacts to. Keep in step with the "QR code register" in the design doc.
@@ -2404,7 +2411,7 @@ async function applyShutter() {
   } catch (e) { $('shutNote').textContent = 'This phone did not accept that setting.'; }
 }
 $('shutter').addEventListener('change', applyShutter);
-function stopCam() { try { stream && stream.getTracks().forEach(t => t.stop()); } catch (e) { } stream = null; track = null; }
+function stopCam() { freezeEnd(true); try { stream && stream.getTracks().forEach(t => t.stop()); } catch (e) { } stream = null; track = null; }
 // the hit zone's half-width and half-height in picture pixels. It goes the way the screen is held (wider than tall on a
 // sideways phone, taller on an upright one), even when the camera hands over a picture turned the other way, as one iPhone
 // did. The screen, not the camera box, decides, as the box is nearly square when the phone is upright
@@ -2520,6 +2527,40 @@ function checkDark(img) {
 }
 function verdict(cls, t, d) { $('verdict').className = 'verdict ' + cls; $('verdict').textContent = t; $('detail').textContent = d; $('ack').textContent = ''; $('ack').className = 'ack'; $('hud').className = 'hud ' + cls; $('hud').textContent = t === 'Ready' ? '' : t; }
 let busy = false;            // only the test chart uses this now
+// ---------- the picture stays still after Fire ----------
+// At Fire the camera picture freezes (dimmed, "CHECKING…") for FREEZE_MS, or until the shot has been read if that takes
+// longer (at most 5 s). When the read is done a box is drawn round the band that was hit. The answer from the target's
+// phone can take longer; the picture doesn't wait for that. FREEZE_MS = 0 turns it off. (Alec, 26 Dec: trying it out)
+const FREEZE_MS = 1000;
+const frz = { on: false, seq: 0, until: 0, done: false, t: 0 };
+function freezeStart(v, seq) {
+  if (!FREEZE_MS || !v || !v.videoWidth) return;
+  const c = $('freeze');
+  try {
+    if (c.width !== v.videoWidth || c.height !== v.videoHeight) { c.width = v.videoWidth; c.height = v.videoHeight; }
+    const g = c.getContext('2d'); g.drawImage(v, 0, 0);
+    g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, 0, c.width, c.height);   // dimmed, so it's clearly a still (the box drawn later stays bright)
+  } catch (e) { return; }
+  Object.assign(frz, { on: true, seq, done: false, until: performance.now() + FREEZE_MS });
+  c.hidden = false; $('frzTag').hidden = false; $('view').classList.add('frozen');
+  clearTimeout(frz.t); frz.t = setTimeout(freezeEnd, FREEZE_MS);
+}
+function freezeDone(seq, box, col) {      // the shot has been read: box = the band hit, in picture pixels
+  if (!frz.on || seq !== frz.seq) return;
+  frz.done = true; $('frzTag').hidden = true;
+  if (box) {
+    const c = $('freeze'), g = c.getContext('2d'), pad = 6;
+    g.lineWidth = Math.max(4, c.width / 150); g.strokeStyle = col || '#38e07b';
+    g.strokeRect(box[0] - pad, box[1] - pad, box[2] - box[0] + 2 * pad, box[3] - box[1] + 2 * pad);
+  }
+  if (performance.now() >= frz.until) freezeEnd();
+}
+function freezeEnd(force) {
+  if (!frz.on) return;
+  clearTimeout(frz.t);
+  if (force !== true && !frz.done && performance.now() < frz.until + 4000) { frz.t = setTimeout(freezeEnd, 100); return; }   // still reading
+  frz.on = false; $('freeze').hidden = true; $('frzTag').hidden = true; $('view').classList.remove('frozen');
+}
 let lastShot = -1e9, shotSeq = 0;
 function gapWait() {         // after each shot the button fills from the left, like the reload, until the gun can fire again
   const b = $('fire'), t0 = performance.now();
@@ -2541,20 +2582,23 @@ async function fire() {
   const v = $('video');
   if (fireState() === 'ok' && me.ammo > 0 && lock && performance.now() - lock.t < lockWindow()) {   // already on target: shoot now
     lastShot = now; ++shotSeq; gapWait(); unlockAudio();
+    freezeStart(v, shotSeq);
     const photo = hitPhoto(v);
     me.ammo--; reloadMsg(''); updateFire(); revealShot();
     $('shotfx').classList.remove('go'); void $('shotfx').offsetWidth; $('shotfx').classList.add('go');
     beep(gun.sound.freqs, gun.sound.dur, gun.sound.type);
     thumb(aimCv, [], null, aimCv.width, aimCv.height, ...zoneXY(v.videoWidth, v.videoHeight));
     shootAt(lock.id, lock.unitPx, 0, photo);
+    freezeDone(shotSeq, null);
     return;
   }
   if (!v.videoWidth) { verdict('miss', 'No camera', 'The camera has not started.'); return; }
   lastShot = now; const seq = ++shotSeq; gapWait(); unlockAudio();
   const latest = () => seq === shotSeq;               // a newer shot's result shouldn't be covered by an older miss
   const empty = fireState() === 'ok' && me.ammo <= 0;
-  let photo = null;
+  let photo = null, hitBox = null, hitCol = '';
   if (!empty && fireState() === 'ok') {          // a real shot: use a bullet
+    freezeStart(v, seq);
     photo = hitPhoto(v);
     me.ammo--; reloadMsg(''); updateFire(); revealShot();
     $('shotfx').classList.remove('go'); void $('shotfx').offsetWidth; $('shotfx').classList.add('go');
@@ -2606,6 +2650,8 @@ async function fire() {
     const firm = res.filter(usable);
     if (latest()) thumb(cv, res, target, cw, ch, zx, zy);
     if (target) {
+      hitBox = [target.box[0] + sx, target.box[1] + sy, target.box[2] + sx, target.box[3] + sy];
+      hitCol = role === 'online' && teamMate(target.id) ? '#b07cff' : '#38e07b';
       shootAt(target.id, target.unitPx, ms, photo);
     } else if (latest()) {
       const off = firm[0], faint = res.find(r => r.kind === 'h' && !r.strong && r.lines >= 3), mine = res.find(r => r.strong && r.id === me.player && onCross(r));
@@ -2623,7 +2669,7 @@ async function fire() {
     }
   } catch (e) {
     if (latest()) verdict('miss', 'Could not read', String(e && e.message || e));
-  }
+  } finally { freezeDone(seq, hitBox, hitCol); }
 }
 
 // a grainy black and white photo of what the shooter saw, for the player they hit (in a game only)
